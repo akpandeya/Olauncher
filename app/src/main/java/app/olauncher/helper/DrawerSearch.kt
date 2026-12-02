@@ -29,6 +29,8 @@ class DrawerSearchInput(
     val noteRowText: (text: String) -> String = { "Save note: $it" },
     /** Preview row text for `:s`, e.g. "Add 2 to Shopping: milk, eggs". */
     val shopRowText: (count: Int, shown: String) -> String = { count, shown -> "Add $count to Shopping: $shown" },
+    /** Row text for `:l`, e.g. "Open list: Groceries" (blank name: the overview). */
+    val listRowText: (name: String) -> String = { if (it.isBlank()) "Lists" else "Open list: $it" },
     /** Profiles `:p` can switch to. */
     val profileChoices: () -> List<ProfileChoice> = { emptyList() },
     /** Row text for `:p`, e.g. "Switch to Focus". */
@@ -128,11 +130,13 @@ object DrawerSearch {
                 rows.add(saveWordsRow(input, command.items))
             }
             is DrawerCommand.ShopItems -> if (command.items.isNotEmpty()) {
-                val items = command.items.take(Notes.MAX_ITEMS)
+                val items = command.items.take(DrawerCommand.MAX_ITEMS)
                 val shown = items.take(3).joinToString(", ") + if (items.size > 3) ", …" else ""
                 rows.add(AppModel.Result(input.shopRowText(items.size, shown), AppModel.Result.Action.AddShopping(items)))
             }
             is DrawerCommand.LookUp -> safeAdd(rows) { input.lookUpRows(command.text) }
+            is DrawerCommand.OpenList ->
+                rows.add(AppModel.Result(input.listRowText(command.name), AppModel.Result.Action.OpenList(command.name)))
             is DrawerCommand.Help -> command.commands.forEach {
                 rows.add(AppModel.Result(input.commandHelpRowText(it.word), AppModel.Result.Action.FillQuery(it.prefix)))
             }

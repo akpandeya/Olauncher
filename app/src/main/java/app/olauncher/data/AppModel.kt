@@ -74,6 +74,8 @@ sealed class AppModel : Comparable<AppModel> {
             data class SaveNote(val text: String, val showFrom: java.time.LocalDate? = null) : Action
             /** Tap adds [items] to the Shopping checklist note (`:s`). */
             data class AddShopping(val items: List<String>) : Action
+            /** Tap opens the list named [name] (`:l`), or the Lists overview when blank. */
+            data class OpenList(val name: String) : Action
             /** [openOnTap] false: display-only row — tap and long-press do nothing; the
              *  dictionary row beneath it opens the dictionary. */
             data class OpenDictionary(val text: String, val openOnTap: Boolean = true) : Action

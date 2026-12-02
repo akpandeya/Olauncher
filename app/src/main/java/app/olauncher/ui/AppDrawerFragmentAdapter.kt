@@ -6,10 +6,12 @@ import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.os.Process
 import android.view.View
 import android.view.animation.AnimationUtils
 import androidx.navigation.fragment.findNavController
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.RecyclerView.Recycler
@@ -18,9 +20,12 @@ import app.olauncher.data.AppModel
 import app.olauncher.data.Constants
 import app.olauncher.helper.AppActionHandlers
 import app.olauncher.helper.HiddenChange
-import app.olauncher.helper.NotesStore
 import app.olauncher.helper.HomeAppHelper
 import app.olauncher.helper.UndoMessage
+import app.olauncher.lists.Lists
+import app.olauncher.lists.ListsCapture
+import app.olauncher.lists.ListsStore
+import app.olauncher.lists.ListsSync
 import app.olauncher.wellbeing.UsageSnapshotWorker
 import app.olauncher.helper.DrawerScrollHelper
 import app.olauncher.helper.RecentApps
@@ -36,6 +41,10 @@ import app.olauncher.helper.showKeyboard
 import app.olauncher.helper.profileChoices
 import app.olauncher.helper.showToast
 import app.olauncher.helper.uninstall
+import app.olauncher.ui.lists.ListsFragment
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val TAG = "AppDrawerFragment"
 
@@ -113,19 +122,10 @@ internal fun AppDrawerFragment.initAdapter() {
                             findNavController().popBackStack(R.id.mainFragment, false)
                         }
 
-                        is AppModel.Result.Action.SaveNote -> {
-                            NotesStore({ prefs.notesJson }, { prefs.notesJson = it }).add(action.text, System.currentTimeMillis(), action.showFrom)
-                            requireContext().showToast(getString(R.string.note_saved))
-                            findNavController().popBackStack(R.id.mainFragment, false)
-                        }
+                        is AppModel.Result.Action.SaveNote,
+                        is AppModel.Result.Action.AddShopping -> handleListsCapture(action)
 
-                        is AppModel.Result.Action.AddShopping -> {
-                            val added = NotesStore({ prefs.notesJson }, { prefs.notesJson = it }).addShopping(action.items, System.currentTimeMillis())
-                            if (added > 0) {
-                                requireContext().showToast(getString(R.string.shopping_added, added))
-                                findNavController().popBackStack(R.id.mainFragment, false)
-                            }
-                        }
+                        is AppModel.Result.Action.OpenList -> handleOpenList(action.name)
 
                         is AppModel.Result.Action.SetAlarm -> {
                             try {
@@ -380,5 +380,46 @@ internal fun AppDrawerFragment.getRecyclerViewOnScrollListener(): RecyclerView.O
                 }
             }
         }
+    }
+}
+
+/**
+ * Runs the `:s`/`:n` capture through [ListsCapture] off the main thread, then
+ * toasts and closes the drawer on the main thread. Every mutation asks
+ * [ListsSync] for a push. Unchanged input shows no toast and stays put.
+ */
+internal fun AppDrawerFragment.handleListsCapture(action: AppModel.Result.Action) {
+    val context = requireContext()
+    viewLifecycleOwner.lifecycleScope.launch {
+        var outcome: ListsCapture.Outcome? = null
+        withContext(Dispatchers.IO) {
+            ListsStore(context).update { state ->
+                val applied = ListsCapture.apply(state, action, System.currentTimeMillis())
+                outcome = applied
+                applied.state
+            }
+            ListsSync.requestSoon(context)
+        }
+        val toast = when (val applied = outcome) {
+            is ListsCapture.Outcome.Added -> context.getString(R.string.lists_added_to, applied.listTitle)
+            is ListsCapture.Outcome.Inbox -> context.getString(R.string.lists_added_inbox, applied.text)
+            else -> null
+        }
+        if (toast != null) {
+            context.showToast(toast)
+            findNavController().popBackStack(R.id.mainFragment, false)
+        }
+    }
+}
+
+/** `:l [name]`: opens the list with that title, or the overview when blank or missing. */
+internal fun AppDrawerFragment.handleOpenList(name: String) {
+    val context = requireContext()
+    viewLifecycleOwner.lifecycleScope.launch {
+        val listId = withContext(Dispatchers.IO) {
+            Lists.findListByTitle(ListsStore(context).read(), name)?.id
+        }
+        val args = Bundle().apply { if (listId != null) putString(ListsFragment.ARG_LIST_ID, listId) }
+        findNavController().navigate(R.id.action_global_listsFragment, args)
     }
 }

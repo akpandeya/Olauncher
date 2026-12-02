@@ -311,6 +311,10 @@ class AppDrawerAdapter(
                         saveWordRowText = { ctx?.getString(R.string.save_word_row, it) ?: "Save word: $it" },
                         noteRowText = { ctx?.getString(R.string.note_row, it) ?: "Save note: $it" },
                         shopRowText = { count, shown -> ctx?.getString(R.string.shopping_row, count, shown) ?: "Add $count to Shopping: $shown" },
+                        listRowText = { name ->
+                            if (name.isBlank()) ctx?.getString(R.string.lists_command_open) ?: "Lists"
+                            else ctx?.getString(R.string.lists_command_open_named, name) ?: "Open list: $name"
+                        },
                         profileChoices = { profileChoicesProvider?.invoke() ?: emptyList() },
                         profileRowText = { ctx?.getString(R.string.profile_switch_row, it) ?: "Switch to $it" },
                         profileNotFoundRowText = { ctx?.getString(R.string.profile_not_found, it) ?: "No profile '$it'" },
@@ -593,7 +597,7 @@ class AppDrawerAdapter(
                     appTitle.showAppActionPopup(appModel.appLabel, actions) { action ->
                         when (action.id) {
                             AppAction.Id.CHANGE_APP, AppAction.Id.CHOOSE_BUILTIN, AppAction.Id.RESET_SHORTCUT,
-                            AppAction.Id.REMOVE_FROM_HOME -> {} // home-only
+                            AppAction.Id.REMOVE_FROM_HOME, AppAction.Id.LIST_DELETE -> {} // home-only / lists-only
                             AppAction.Id.ADD_TO_HOME -> appAddToHomeListener?.invoke(appModel)
                             AppAction.Id.RENAME -> showRenameEdit()
                             AppAction.Id.HIDE -> appHideListener(appModel, bindingAdapterPosition)
@@ -702,6 +706,7 @@ private fun commandHelpText(ctx: android.content.Context?, word: String): String
         "a" -> R.string.command_help_alarm
         "e" -> R.string.command_help_event
         "n" -> R.string.command_help_note
+        "l" -> R.string.command_help_list
         "s" -> R.string.command_help_shop
         "p" -> R.string.command_help_profile
         "sw" -> R.string.command_help_save_words

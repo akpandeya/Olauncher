@@ -52,7 +52,7 @@ object NotesCard : TodayCard {
         val open = View.OnClickListener {
             Haptics.tick(it)
             val nav = fragment.findNavController()
-            if (nav.currentDestination?.id == R.id.todayFragment) nav.navigate(R.id.action_todayFragment_to_notesFragment)
+            if (nav.currentDestination?.id == R.id.todayFragment) nav.navigate(R.id.action_todayFragment_to_listsFragment)
         }
         b.root.setOnClickListener(open)
         b.tvCardTitle.setOnClickListener(open)

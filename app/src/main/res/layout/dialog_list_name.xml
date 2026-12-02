@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.appcompat.widget.AppCompatEditText xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    style="@style/TodayCardBody"
+    android:layout_marginTop="16dp"
+    android:background="@null"
+    android:hint="@string/lists_name_hint"
+    android:imeOptions="actionDone"
+    android:inputType="textCapSentences"
+    android:maxLines="1"
+    android:minHeight="48dp"
+    android:textColorHint="?attr/primaryColorTrans80" />

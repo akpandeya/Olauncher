@@ -1,0 +1,266 @@
+package app.olauncher.ui.lists
+
+import android.content.res.ColorStateList
+import android.graphics.Paint
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
+import androidx.appcompat.content.res.AppCompatResources
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+import androidx.core.view.accessibility.AccessibilityViewCommand
+import androidx.recyclerview.widget.DiffUtil
+import androidx.recyclerview.widget.ListAdapter
+import androidx.recyclerview.widget.RecyclerView
+import app.olauncher.R
+import app.olauncher.databinding.ItemListDetailHeaderBinding
+import app.olauncher.databinding.ItemListDoneHeaderBinding
+import app.olauncher.databinding.ItemListEmptyBinding
+import app.olauncher.databinding.ItemListItemBinding
+import app.olauncher.helper.MotionPolicy
+import app.olauncher.helper.Notes
+import app.olauncher.helper.SystemMotion
+import app.olauncher.helper.getColorFromAttr
+import app.olauncher.helper.hapticLongClick
+import app.olauncher.lists.ListRows
+import app.olauncher.lists.TodoItem
+import app.olauncher.ui.today.attachPressScale
+import java.time.LocalDate
+
+/** What the detail adapter calls back for its header, rows and Done section. */
+interface DetailHost {
+    fun onBackClick()
+    fun onOverflowClick(anchor: View)
+    fun onItemClick(item: TodoItem)
+    fun onCheckClick(item: TodoItem)
+    fun onDoneToggle()
+    fun onClearDone(anchor: View)
+}
+
+/** Draws one list: the header, its open items, the empty state and the Done section. */
+class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row, RecyclerView.ViewHolder>(Diff) {
+
+    /** Set by the fragment before every submitList. */
+    var listTitle: String = ""
+    var listMeta: String = ""
+
+    override fun getItemViewType(position: Int): Int = when (val row = getItem(position)) {
+        is ListRows.Row.Header -> VIEW_HEADER
+        is ListRows.Row.Empty -> VIEW_EMPTY
+        is ListRows.Row.DoneHeader -> VIEW_DONE_HEADER
+        is ListRows.Row.Item -> if (row.item.done) VIEW_DONE_ITEM else VIEW_OPEN_ITEM
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+        val inflater = LayoutInflater.from(parent.context)
+        return when (viewType) {
+            VIEW_HEADER -> HeaderHolder(ItemListDetailHeaderBinding.inflate(inflater, parent, false), host)
+            VIEW_EMPTY -> EmptyHolder(ItemListEmptyBinding.inflate(inflater, parent, false))
+            VIEW_DONE_HEADER -> DoneHeaderHolder(ItemListDoneHeaderBinding.inflate(inflater, parent, false), host)
+            else -> ItemHolder(ItemListItemBinding.inflate(inflater, parent, false), host)
+        }
+    }
+
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        when (val row = getItem(position)) {
+            is ListRows.Row.Header -> (holder as HeaderHolder).bind(listTitle, listMeta)
+            is ListRows.Row.Empty -> (holder as EmptyHolder).bind(row.kind)
+            is ListRows.Row.DoneHeader -> (holder as DoneHeaderHolder).bind(row)
+            is ListRows.Row.Item -> (holder as ItemHolder).bind(row, position)
+        }
+    }
+
+    private class HeaderHolder(
+        private val binding: ItemListDetailHeaderBinding,
+        private val host: DetailHost,
+    ) : RecyclerView.ViewHolder(binding.root) {
+
+        init {
+            binding.btnBack.setOnClickListener { host.onBackClick() }
+            binding.btnOverflow.setOnClickListener { host.onOverflowClick(binding.btnOverflow) }
+        }
+
+        fun bind(title: String, meta: String) {
+            binding.tvListTitle.text = title
+            binding.tvListMeta.text = meta
+        }
+    }
+
+    private class EmptyHolder(private val binding: ItemListEmptyBinding) : RecyclerView.ViewHolder(binding.root) {
+
+        fun bind(kind: ListRows.EmptyKind) {
+            val context = binding.root.context
+            when (kind) {
+                ListRows.EmptyKind.NO_ITEMS -> {
+                    binding.tvEmptyTitle.setText(R.string.lists_empty_title)
+                    binding.tvEmptySub.setText(R.string.lists_empty_sub)
+                }
+                ListRows.EmptyKind.ALL_DONE -> {
+                    binding.tvEmptyTitle.setText(R.string.lists_all_done_title)
+                    binding.tvEmptySub.setText(R.string.lists_all_done_sub)
+                }
+            }
+            binding.tvEmptySub.visibility = View.VISIBLE
+        }
+    }
+
+    private class DoneHeaderHolder(
+        private val binding: ItemListDoneHeaderBinding,
+        private val host: DetailHost,
+    ) : RecyclerView.ViewHolder(binding.root) {
+
+        init {
+            binding.doneToggle.setOnClickListener { host.onDoneToggle() }
+            binding.btnClearDone.setOnClickListener { host.onClearDone(it) }
+        }
+
+        fun bind(row: ListRows.Row.DoneHeader) {
+            val context = binding.root.context
+            binding.tvDoneHeader.text = context.getString(R.string.lists_done_header, row.count)
+            val target = if (row.expanded) 180f else 0f
+            val enabled = SystemMotion.isAnimationsEnabled(context)
+            val duration = MotionPolicy.durationMs(MotionPolicy.TODAY_DURATION_MS, enabled)
+            if (duration > 0L) {
+                binding.ivChevron.animate().rotation(target).setDuration(duration)
+                    .setInterpolator(DecelerateInterpolator()).start()
+            } else {
+                binding.ivChevron.rotation = target
+            }
+        }
+    }
+
+    private class ItemHolder(
+        private val binding: ItemListItemBinding,
+        private val host: DetailHost,
+    ) : RecyclerView.ViewHolder(binding.root) {
+
+        private var boundItem: TodoItem? = null
+
+        init {
+            binding.itemRow.attachPressScale()
+            binding.itemRow.setOnClickListener { host.onItemClick(boundItem ?: return@setOnClickListener) }
+            binding.itemRow.hapticLongClick { host.onItemClick(boundItem ?: return@hapticLongClick) }
+        }
+
+        fun bind(row: ListRows.Row.Item, position: Int) {
+            val context = binding.root.context
+            val item = row.item
+            boundItem = item
+            binding.tvItemTitle.text = item.title
+            binding.tvItemNote.text = item.note
+            binding.tvItemNote.visibility = if (item.note.isBlank()) View.GONE else View.VISIBLE
+            binding.cbDone.isChecked = item.done
+            binding.cbDone.contentDescription = context.getString(R.string.lists_item_check_cd, item.title)
+            binding.cbDone.setOnClickListener { host.onCheckClick(item) }
+            binding.tvItemTitle.paintFlags = if (item.done) {
+                binding.tvItemTitle.paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
+            } else {
+                binding.tvItemTitle.paintFlags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
+            }
+            binding.textCol.alpha = if (item.done) DONE_ALPHA else 1f
+            if (!SystemMotion.isAnimationsEnabled(context)) binding.cbDone.jumpDrawablesToCurrentState()
+            binding.ivUnsynced.visibility = if (row.unsynced) View.VISIBLE else View.GONE
+            bindDue(row)
+            bindAccessibility(row)
+        }
+
+        private fun bindDue(row: ListRows.Row.Item) {
+            val context = binding.root.context
+            val dueDay = row.item.dueDay
+            if (dueDay == null) {
+                binding.tvDue.visibility = View.GONE
+                return
+            }
+            binding.tvDue.visibility = View.VISIBLE
+            val date = LocalDate.ofEpochDay(dueDay)
+            when (row.dueKind) {
+                ListRows.DueKind.TODAY -> {
+                    binding.tvDue.text = context.getString(R.string.lists_due_today)
+                    selectChip(context, selected = true, overdue = false)
+                }
+                ListRows.DueKind.OVERDUE -> {
+                    binding.tvDue.text = context.getString(R.string.lists_due_overdue, Notes.dateLabel(date).substringAfter(" "))
+                    selectChip(context, selected = false, overdue = true)
+                }
+                ListRows.DueKind.FUTURE -> {
+                    binding.tvDue.text = if (dueDay == LocalDate.now().toEpochDay() + 1) {
+                        context.getString(R.string.lists_due_tomorrow)
+                    } else {
+                        Notes.dateLabel(date)
+                    }
+                    selectChip(context, selected = false, overdue = false)
+                }
+                ListRows.DueKind.NONE -> binding.tvDue.visibility = View.GONE
+            }
+        }
+
+        @android.annotation.SuppressLint("ResourceType") // text_colors_chip is a colour selector kept in drawable/
+        private fun selectChip(context: android.content.Context, selected: Boolean, overdue: Boolean) {
+            binding.tvDue.isSelected = selected
+            binding.tvDue.setBackgroundResource(if (overdue) R.drawable.list_chip_overdue else R.drawable.today_chip)
+            binding.tvDue.setTextColor(
+                if (overdue) ColorStateList.valueOf(context.getColorFromAttr(R.attr.dangerColor))
+                else AppCompatResources.getColorStateList(context, R.drawable.text_colors_chip),
+            )
+        }
+
+        private fun bindAccessibility(row: ListRows.Row.Item) {
+            val context = binding.root.context
+            val item = row.item
+            val parts = ArrayList<String>()
+            parts.add(item.title)
+            if (item.note.isNotBlank()) parts.add(item.note)
+            when (row.dueKind) {
+                ListRows.DueKind.TODAY -> parts.add(context.getString(R.string.lists_item_cd_due, context.getString(R.string.lists_due_today)))
+                ListRows.DueKind.OVERDUE -> {
+                    val date = item.dueDay?.let { Notes.dateLabel(LocalDate.ofEpochDay(it)).substringAfter(" ") }.orEmpty()
+                    parts.add(context.getString(R.string.lists_item_cd_overdue, date))
+                }
+                ListRows.DueKind.FUTURE -> {
+                    val date = item.dueDay?.let { Notes.dateLabel(LocalDate.ofEpochDay(it)) }.orEmpty()
+                    parts.add(context.getString(R.string.lists_item_cd_due, date))
+                }
+                ListRows.DueKind.NONE -> Unit
+            }
+            if (row.unsynced) parts.add(context.getString(R.string.lists_item_cd_unsynced))
+            binding.itemRow.contentDescription = parts.joinToString(", ")
+            val label = context.getString(
+                if (item.done) R.string.lists_item_mark_open else R.string.lists_item_mark_done,
+            )
+            ViewCompat.replaceAccessibilityAction(
+                binding.itemRow,
+                AccessibilityNodeInfoCompat.AccessibilityActionCompat(R.id.lists_action_mark_done, label),
+                null,
+                AccessibilityViewCommand { _, _ ->
+                    host.onCheckClick(item)
+                    true
+                },
+            )
+        }
+
+        private companion object {
+            const val DONE_ALPHA = 0.6f
+        }
+    }
+
+    private object Diff : DiffUtil.ItemCallback<ListRows.Row>() {
+        override fun areItemsTheSame(old: ListRows.Row, new: ListRows.Row): Boolean = when {
+            old is ListRows.Row.Header && new is ListRows.Row.Header -> true
+            old is ListRows.Row.Empty && new is ListRows.Row.Empty -> old.kind == new.kind
+            old is ListRows.Row.DoneHeader && new is ListRows.Row.DoneHeader -> true
+            old is ListRows.Row.Item && new is ListRows.Row.Item -> old.item.id == new.item.id
+            else -> false
+        }
+
+        override fun areContentsTheSame(old: ListRows.Row, new: ListRows.Row): Boolean = old == new
+    }
+
+    private companion object {
+        const val VIEW_HEADER = 0
+        const val VIEW_OPEN_ITEM = 1
+        const val VIEW_EMPTY = 2
+        const val VIEW_DONE_HEADER = 3
+        const val VIEW_DONE_ITEM = 4
+    }
+}

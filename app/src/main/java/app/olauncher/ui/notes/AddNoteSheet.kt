@@ -138,7 +138,7 @@ object AddNoteSheet {
     }
 
     /** A date picker that starts on [current] (or today) and offers "No date" to clear the choice. */
-    private fun pickDate(context: Context, current: LocalDate?, onPicked: (LocalDate?) -> Unit) {
+    internal fun pickDate(context: Context, current: LocalDate?, onPicked: (LocalDate?) -> Unit) {
         val start = current ?: LocalDate.now()
         val picker = DatePickerDialog(
             context,

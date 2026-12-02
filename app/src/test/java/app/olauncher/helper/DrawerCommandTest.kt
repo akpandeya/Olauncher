@@ -73,13 +73,13 @@ class DrawerCommandTest {
         assertNull(parse(":w"))
     }
 
-    private val allWords = listOf("t", "a", "e", "n", "p", "s", "sw", "w")
+    private val allWords = listOf("t", "a", "e", "n", "l", "p", "s", "sw", "w")
 
     @Test
     fun `colon alone lists enabled commands`() {
         assertEquals(allWords, (parse(":") as DrawerCommand.Help).commands.map { it.word })
         val off = DrawerCommand.parse(":", germanEnabled = false) as DrawerCommand.Help
-        assertEquals(listOf("t", "a", "e", "n", "p", "s"), off.commands.map { it.word })
+        assertEquals(listOf("t", "a", "e", "n", "l", "p", "s"), off.commands.map { it.word })
         assertEquals(off, DrawerCommand.parse("  :", germanEnabled = false))
     }
 
@@ -92,7 +92,7 @@ class DrawerCommandTest {
 
     @Test
     fun `help row prefix fills command word`() {
-        assertEquals(listOf(":t ", ":a ", ":e ", ":n ", ":p ", ":s ", ":sw ", ":w "), DrawerCommand.available(true).map { it.prefix })
+        assertEquals(listOf(":t ", ":a ", ":e ", ":n ", ":l ", ":p ", ":s ", ":sw ", ":w "), DrawerCommand.available(true).map { it.prefix })
     }
 
     @Test
@@ -103,6 +103,15 @@ class DrawerCommandTest {
             assertEquals(DrawerCommand.Event("dentist"), DrawerCommand.parse(":E dentist", german))
             assertEquals(DrawerCommand.Note("buy milk"), DrawerCommand.parse(":n buy milk", german))
         }
+    }
+
+    @Test
+    fun `l opens a named list or the overview`() {
+        assertEquals(DrawerCommand.OpenList("Groceries"), parse(":l Groceries"))
+        assertEquals(DrawerCommand.OpenList("Trip packing"), parse(":l   Trip packing "))
+        assertEquals(DrawerCommand.OpenList(""), parse(":l"))
+        assertEquals(DrawerCommand.OpenList(""), parse(":l   "))
+        assertEquals(DrawerCommand.OpenList("Shopping"), DrawerCommand.parse(":L Shopping", germanEnabled = false))
     }
 
     @Test

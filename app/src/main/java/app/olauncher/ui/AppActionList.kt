@@ -5,7 +5,7 @@ import app.olauncher.data.Constants
 
 /** One entry in an app's long-press menu. */
 data class AppAction(val id: Id, val labelRes: Int, val isDestructive: Boolean = false) {
-    enum class Id { CHANGE_APP, ADD_TO_HOME, RENAME, HIDE, REMOVE_FROM_HOME, DISTRACTING, APP_INFO, UNINSTALL, CHOOSE_BUILTIN, RESET_SHORTCUT }
+    enum class Id { CHANGE_APP, ADD_TO_HOME, RENAME, HIDE, REMOVE_FROM_HOME, DISTRACTING, APP_INFO, UNINSTALL, CHOOSE_BUILTIN, RESET_SHORTCUT, LIST_DELETE }
 }
 
 /**
@@ -64,7 +64,7 @@ object AppActionList {
     /** Group number of an action; a divider is drawn where the number changes. */
     private fun group(id: AppAction.Id): Int = when (id) {
         AppAction.Id.CHANGE_APP, AppAction.Id.ADD_TO_HOME, AppAction.Id.RENAME,
-        AppAction.Id.CHOOSE_BUILTIN, AppAction.Id.RESET_SHORTCUT -> 0
+        AppAction.Id.CHOOSE_BUILTIN, AppAction.Id.RESET_SHORTCUT, AppAction.Id.LIST_DELETE -> 0
         AppAction.Id.HIDE, AppAction.Id.DISTRACTING, AppAction.Id.REMOVE_FROM_HOME -> 1
         AppAction.Id.APP_INFO, AppAction.Id.UNINSTALL -> 2
     }

@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="?attr/todayScrimColor"
+    android:clickable="true"
+    android:focusable="true"
+    android:importantForAccessibility="no"
+    tools:context=".ui.lists.ListDetailFragment">
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/rvItems"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipToPadding="false"
+        android:fadingEdgeLength="32dp"
+        android:overScrollMode="never"
+        android:paddingHorizontal="@dimen/list_recycler_padding_horizontal"
+        android:requiresFadingEdge="vertical"
+        android:scrollbars="none" />
+
+    <LinearLayout
+        android:id="@+id/composer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="@dimen/list_composer_margin"
+        android:paddingTop="8dp">
+
+        <EditText
+            android:id="@+id/etQuickAdd"
+            style="@style/ListItemTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="@drawable/list_composer"
+            android:hint="@string/lists_add_item_hint"
+            android:imeOptions="actionDone|flagNoExtractUi"
+            android:importantForAutofill="no"
+            android:inputType="textCapSentences"
+            android:maxLines="4"
+            android:minHeight="@dimen/list_composer_min_height"
+            android:paddingHorizontal="20dp"
+            android:paddingVertical="12dp"
+            android:textColorHint="?attr/primaryColorTrans80" />
+
+        <ImageButton
+            android:id="@+id/btnQuickAdd"
+            android:layout_width="@dimen/list_add_button_size"
+            android:layout_height="@dimen/list_add_button_size"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/list_add_button"
+            android:contentDescription="@string/lists_add_item"
+            android:scaleType="center"
+            android:src="@drawable/ic_add" />
+    </LinearLayout>
+</FrameLayout>

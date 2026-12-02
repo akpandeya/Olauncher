@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:enterFadeDuration="@integer/list_check_fade_ms"
+    android:exitFadeDuration="@integer/list_check_fade_ms">
+    <item android:drawable="@drawable/list_check_on" android:state_checked="true" />
+    <item android:drawable="@drawable/list_check_off" />
+</selector>

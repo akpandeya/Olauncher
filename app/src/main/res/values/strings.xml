@@ -723,6 +723,78 @@
     <string name="shopping_added" tools:ignore="MissingTranslation">Added %1$d to Shopping</string>
     <string name="note_row" tools:ignore="MissingTranslation">Save note: %1$s</string>
     <string name="note_saved" tools:ignore="MissingTranslation">Note saved</string>
+
+    <!-- Lists (replaces Notes): overview, detail, item sheet and capture -->
+    <string name="lists_title" tools:ignore="MissingTranslation">Lists</string>
+    <string name="lists_new" tools:ignore="MissingTranslation">New list</string>
+    <string name="lists_rename" tools:ignore="MissingTranslation">Rename list</string>
+    <string name="lists_delete" tools:ignore="MissingTranslation">Delete list</string>
+    <string name="lists_leave" tools:ignore="MissingTranslation">Leave list</string>
+    <string name="lists_name_hint" tools:ignore="MissingTranslation">List name</string>
+    <string name="lists_more_options" tools:ignore="MissingTranslation">More options</string>
+    <string name="lists_old_notes" tools:ignore="MissingTranslation">Old notes</string>
+    <string name="lists_back" tools:ignore="MissingTranslation">Back to lists</string>
+    <string name="lists_all_done" tools:ignore="MissingTranslation">all done</string>
+    <string name="lists_from_owner" tools:ignore="MissingTranslation">from %1$s</string>
+    <string name="lists_shared_with" tools:ignore="MissingTranslation">shared with %1$s</string>
+    <plurals name="lists_open_count" tools:ignore="MissingTranslation">
+        <item quantity="one">%d open</item>
+        <item quantity="other">%d open</item>
+    </plurals>
+    <string name="lists_card_cd" tools:ignore="MissingTranslation">%1$s, %2$s</string>
+    <string name="lists_card_actions" tools:ignore="MissingTranslation">Rename or delete</string>
+    <string name="lists_sync_synced" tools:ignore="MissingTranslation">Synced · %1$s</string>
+    <string name="lists_sync_just_now" tools:ignore="MissingTranslation">just now</string>
+    <string name="lists_sync_minutes_ago" tools:ignore="MissingTranslation">%1$d min ago</string>
+    <string name="lists_sync_today_at" tools:ignore="MissingTranslation">today %1$s</string>
+    <string name="lists_sync_syncing" tools:ignore="MissingTranslation">Syncing…</string>
+    <plurals name="lists_sync_pending" tools:ignore="MissingTranslation">
+        <item quantity="one">Offline · %d change waiting</item>
+        <item quantity="other">Offline · %d changes waiting</item>
+    </plurals>
+    <string name="lists_sync_local" tools:ignore="MissingTranslation">On this phone only</string>
+    <string name="lists_sync_sign_in" tools:ignore="MissingTranslation">Sign in again to sync</string>
+    <string name="lists_sync_error" tools:ignore="MissingTranslation">Couldn\'t sync · tap to retry</string>
+    <string name="lists_sync_now" tools:ignore="MissingTranslation">Sync now</string>
+    <string name="lists_sync_settings" tools:ignore="MissingTranslation">Sync settings</string>
+    <string name="lists_add_item_hint" tools:ignore="MissingTranslation">Add an item</string>
+    <string name="lists_add_item" tools:ignore="MissingTranslation">Add item</string>
+    <string name="lists_done_header" tools:ignore="MissingTranslation">Done (%1$d)</string>
+    <string name="lists_clear_done" tools:ignore="MissingTranslation">Clear done</string>
+    <string name="lists_empty_title" tools:ignore="MissingTranslation">Nothing here yet</string>
+    <string name="lists_empty_sub" tools:ignore="MissingTranslation">Type below to add the first item</string>
+    <string name="lists_all_done_title" tools:ignore="MissingTranslation">All done</string>
+    <string name="lists_all_done_sub" tools:ignore="MissingTranslation">Ticked items are under Done</string>
+    <string name="lists_due_today" tools:ignore="MissingTranslation">Today</string>
+    <string name="lists_due_tomorrow" tools:ignore="MissingTranslation">Tomorrow</string>
+    <string name="lists_due_overdue" tools:ignore="MissingTranslation">Overdue · %1$s</string>
+    <string name="lists_item_title_hint" tools:ignore="MissingTranslation">Item</string>
+    <string name="lists_item_note_hint" tools:ignore="MissingTranslation">Add a note</string>
+    <string name="lists_item_due" tools:ignore="MissingTranslation">Due</string>
+    <string name="lists_item_no_date" tools:ignore="MissingTranslation">No date</string>
+    <string name="lists_item_list" tools:ignore="MissingTranslation">List</string>
+    <string name="lists_item_delete" tools:ignore="MissingTranslation">Delete</string>
+    <string name="lists_item_check_cd" tools:ignore="MissingTranslation">Done: %1$s</string>
+    <string name="lists_item_mark_done" tools:ignore="MissingTranslation">Mark done</string>
+    <string name="lists_item_mark_open" tools:ignore="MissingTranslation">Mark not done</string>
+    <string name="lists_item_cd_due" tools:ignore="MissingTranslation">due %1$s</string>
+    <string name="lists_item_cd_overdue" tools:ignore="MissingTranslation">overdue, was due %1$s</string>
+    <string name="lists_item_cd_unsynced" tools:ignore="MissingTranslation">not synced yet</string>
+    <string name="lists_item_discard_title" tools:ignore="MissingTranslation">Discard changes?</string>
+    <string name="lists_item_discard_message" tools:ignore="MissingTranslation">Your edits to this item will be lost.</string>
+    <string name="lists_item_discard_action" tools:ignore="MissingTranslation">Discard</string>
+    <string name="lists_undo_item_deleted" tools:ignore="MissingTranslation">Item deleted</string>
+    <string name="lists_undo_list_deleted" tools:ignore="MissingTranslation">List deleted</string>
+    <string name="lists_undo_moved" tools:ignore="MissingTranslation">Moved to %1$s</string>
+    <plurals name="lists_undo_cleared" tools:ignore="MissingTranslation">
+        <item quantity="one">Cleared %d item</item>
+        <item quantity="other">Cleared %d items</item>
+    </plurals>
+    <string name="lists_command_open" tools:ignore="MissingTranslation">Lists</string>
+    <string name="lists_command_open_named" tools:ignore="MissingTranslation">Open list: %1$s</string>
+    <string name="command_help_list" tools:ignore="MissingTranslation">Lists: :l Groceries</string>
+    <string name="lists_added_to" tools:ignore="MissingTranslation">Added to %1$s</string>
+    <string name="lists_added_inbox" tools:ignore="MissingTranslation">Add to Inbox: %1$s</string>
     <string name="note_home_line" tools:ignore="MissingTranslation">→ %1$s</string>
     <string name="note_marked_done" tools:ignore="MissingTranslation">Note done</string>
     <string name="notes_title" tools:ignore="MissingTranslation">Open notes</string>

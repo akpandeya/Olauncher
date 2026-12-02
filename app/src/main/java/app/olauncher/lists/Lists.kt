@@ -284,9 +284,10 @@ object Lists {
     /**
      * Adds several items at once. Blank titles are skipped, as are titles that
      * equal (case-insensitively) an OPEN item — not done, not deleted — of the
-     * same list, including duplicates earlier in the batch.
+     * same list, including duplicates earlier in the batch. [dueDay] is applied
+     * to every added item (used by the `:s`/`:n` capture).
      */
-    fun addMany(state: ListsState, listId: String, titles: List<String>, now: Long): Added {
+    fun addMany(state: ListsState, listId: String, titles: List<String>, now: Long, dueDay: Long? = null): Added {
         val list = state.lists.firstOrNull { it.id == listId }
         if (list == null || list.deleted) return Added(state, 0)
         val openTitles = state.items
@@ -298,7 +299,7 @@ object Lists {
             val cleaned = cleanTitle(raw)
             if (cleaned.isEmpty()) continue
             if (!openTitles.add(cleaned.lowercase())) continue
-            updated = addItem(updated, listId, raw, now)
+            updated = addItem(updated, listId, raw, now, dueDay)
             added++
         }
         return Added(updated, added)
@@ -564,6 +565,16 @@ object Lists {
     /** How many not-deleted items of the list are still open. */
     fun openCount(state: ListsState, listId: String): Int {
         return state.items.count { it.listId == listId && !it.deleted && !it.done }
+    }
+
+    /**
+     * Local changes the server has not accepted yet: dirty or tombstoned lists,
+     * and items with unsynced fields or a pending tombstone. Used for the
+     * "N changes waiting" sync line.
+     */
+    fun pendingChanges(state: ListsState): Int {
+        return state.lists.count { it.dirty || it.deleted } +
+            state.items.count { it.dirtyFields.isNotEmpty() || it.deleted }
     }
 
     /** Never-synced items keep the full dirty set; synced items add just [field]. */

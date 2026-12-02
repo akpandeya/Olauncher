@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginBottom="@dimen/list_card_gap"
+    android:background="@drawable/today_panel"
+    android:clickable="true"
+    android:focusable="true"
+    android:gravity="center_vertical"
+    android:minHeight="@dimen/list_card_min_height"
+    android:orientation="vertical"
+    android:paddingHorizontal="@dimen/list_card_padding_horizontal"
+    android:paddingVertical="@dimen/list_card_padding_vertical">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/tvListTitle"
+            style="@style/TodayCardBodyBold"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="2"
+            tools:text="Groceries" />
+
+        <TextView
+            android:id="@+id/tvListCount"
+            style="@style/ListCount"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            tools:text="12" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/tvListOwner"
+        style="@style/ListItemNote"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/list_text_gap"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:visibility="gone"
+        tools:text="from Priya"
+        tools:visibility="visible" />
+</LinearLayout>
