@@ -1,9 +1,11 @@
 package app.olauncher.lists
 
 import java.io.File
+import java.io.IOException
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -40,7 +42,7 @@ class ListsStoreTest {
 
     @Test
     fun `update persists and read round trips the state`() {
-        val seeded = store.update { Lists().seedIfEmpty(it) }
+        val seeded = store.update { Lists.seedIfEmpty(it) }
         val read = store.read()
         assertEquals(seeded, read)
         assertEquals(listOf("Inbox", "Shopping"), read.lists.map { it.title })
@@ -50,9 +52,9 @@ class ListsStoreTest {
 
     @Test
     fun `two updates build on each other`() {
-        val withLists = store.update { Lists().seedIfEmpty(it) }
+        val withLists = store.update { Lists.seedIfEmpty(it) }
         val listId = withLists.lists.first { it.title == "Shopping" }.id
-        val withItem = store.update { Lists().addItem(it, listId, "Oat  milk", 77L) }
+        val withItem = store.update { Lists.addItem(it, listId, "Oat  milk", 77L) }
         assertEquals(1, withItem.items.size)
         assertEquals("Oat milk", withItem.items.single().title)
 
@@ -73,22 +75,83 @@ class ListsStoreTest {
     @Test
     fun `update over a corrupt file starts from empty and rewrites it`() {
         file.writeText("garbage {")
-        val updated = store.update { Lists().seedIfEmpty(it) }
+        val updated = store.update { Lists.seedIfEmpty(it) }
         assertEquals(2, updated.lists.size)
         assertEquals(updated, store.read())
     }
 
     @Test
+    fun `a corrupt file is copied aside before the first write`() {
+        val garbage = "{ definitely not lists"
+        file.writeText(garbage)
+        val updated = store.update { Lists.seedIfEmpty(it) }
+        assertEquals(2, updated.lists.size)
+        assertEquals(updated, store.read())
+        val backups = corruptBackups()
+        assertEquals(1, backups.size)
+        assertEquals(garbage, backups.single().readText(Charsets.UTF_8))
+    }
+
+    @Test
+    fun `an existing file that decodes to an empty state is preserved before the first write`() {
+        file.writeText("""{"lists": [], "items": []}""")
+        val updated = store.update { Lists.seedIfEmpty(it) }
+        assertEquals(2, updated.lists.size)
+        assertEquals(1, corruptBackups().size)
+        assertEquals("""{"lists": [], "items": []}""", corruptBackups().single().readText(Charsets.UTF_8))
+    }
+
+    @Test
+    fun `the corrupt copy is made only before the first write`() {
+        file.writeText("garbage {")
+        store.update { Lists.seedIfEmpty(it) }
+        val shoppingId = store.read().lists.first { it.title == "Shopping" }.id
+        store.update { Lists.addItem(it, shoppingId, "milk", 7L) }
+        assertEquals(1, corruptBackups().size)
+    }
+
+    @Test
+    fun `no corrupt copy is made when the file does not exist`() {
+        store.update { Lists.seedIfEmpty(it) }
+        assertTrue(corruptBackups().isEmpty())
+    }
+
+    @Test
+    fun `a no-op update over a corrupt file changes nothing`() {
+        val garbage = "garbage {"
+        file.writeText(garbage)
+        store.update { it }
+        assertEquals(garbage, file.readText(Charsets.UTF_8))
+        assertTrue(corruptBackups().isEmpty())
+    }
+
+    @Test
+    fun `update lets a failed read propagate and writes nothing`() {
+        val dirStore = ListsStore(file)
+        assertTrue(file.mkdirs())
+        assertThrows(IOException::class.java) { dirStore.update { Lists.seedIfEmpty(it) } }
+        assertTrue("The directory was not replaced by a file", file.isDirectory)
+        assertFalse("No temp file may be left over", File(tempDir, "lists.json.tmp").exists())
+        // read() stays safe for UI callers and never leads to a write.
+        assertEquals(ListsState(), dirStore.read())
+        assertFalse(file.isFile)
+    }
+
+    private fun corruptBackups(): List<File> {
+        return tempDir.listFiles { f -> f.name.startsWith("lists.json.corrupt-") }!!.toList()
+    }
+
+    @Test
     fun `the store writes the exact encoded state`() {
-        store.update { Lists().seedIfEmpty(it) }
+        store.update { Lists.seedIfEmpty(it) }
         assertEquals(store.read(), ListsCodec.decode(file.readText(Charsets.UTF_8)))
     }
 
     @Test
     fun `deleting from the store is persisted`() {
-        val withLists = store.update { Lists().seedIfEmpty(it) }
+        val withLists = store.update { Lists.seedIfEmpty(it) }
         val shoppingId = withLists.lists.first { it.title == "Shopping" }.id
-        store.update { Lists().deleteList(it, shoppingId, 5L) }
+        store.update { Lists.deleteList(it, shoppingId, 5L) }
         val read = store.read()
         assertEquals(listOf("Inbox"), read.lists.map { it.title })
     }
@@ -97,7 +160,7 @@ class ListsStoreTest {
     fun `a store over a missing parent folder still writes`() {
         val nested = File(tempDir, "nested")
         val nestedStore = ListsStore(File(nested, "lists.json"))
-        val updated = nestedStore.update { Lists().seedIfEmpty(it) }
+        val updated = nestedStore.update { Lists.seedIfEmpty(it) }
         assertEquals(updated, nestedStore.read())
     }
 }

@@ -309,6 +309,7 @@ object Lists {
         val index = state.items.indexOfFirst { it.id == itemId }
         if (index < 0) return state
         val item = state.items[index]
+        if (item.deleted) return state
         val done = !item.done
         val updated = item.copy(
             done = done,
@@ -328,6 +329,7 @@ object Lists {
         val index = state.items.indexOfFirst { it.id == itemId }
         if (index < 0) return state
         val item = state.items[index]
+        if (item.deleted) return state
         val cleanedTitle = cleanTitle(title)
         val newTitle = if (cleanedTitle.isNotEmpty()) cleanedTitle else item.title
         val newNote = note.take(MAX_NOTE_CHARS)
@@ -362,13 +364,18 @@ object Lists {
         return state.copy(items = state.items.with(index, updated))
     }
 
-    /** Moves an item to another list; the same list or an unknown list is unchanged. */
+    /**
+     * Moves an item to another list; the same list, an unknown list, a deleted
+     * target list or a deleted item is unchanged.
+     */
     fun moveItem(state: ListsState, itemId: String, listId: String, now: Long): ListsState {
         val index = state.items.indexOfFirst { it.id == itemId }
         if (index < 0) return state
         val item = state.items[index]
+        if (item.deleted) return state
         if (item.listId == listId) return state
-        if (state.lists.none { it.id == listId }) return state
+        val target = state.lists.firstOrNull { it.id == listId } ?: return state
+        if (target.deleted) return state
         val updated = item.copy(
             listId = listId,
             updated = now,
@@ -392,14 +399,35 @@ object Lists {
         }
     }
 
-    /** Puts a previous snapshot of an item back: replaces by id or re-adds it. */
-    fun restoreItem(state: ListsState, item: TodoItem): ListsState {
+    /**
+     * Puts a previous snapshot of an item back: replaces by id or re-adds it.
+     * When the item still exists, the snapshot's content replaces the current
+     * content but the server identity ([TodoItem.serverId],
+     * [TodoItem.createAttempted], [TodoItem.serverUpdated]) stays as it is: the
+     * server already knows the item, so a snapshot from before the sync must
+     * not resurrect a stale server id. Dirty fields follow the usual rule —
+     * [ItemField.ALL] for a never-synced item, otherwise the current dirty
+     * set plus every field that differs between snapshot and current.
+     */
+    fun restoreItem(state: ListsState, item: TodoItem, now: Long): ListsState {
         val index = state.items.indexOfFirst { it.id == item.id }
-        return if (index >= 0) {
-            state.copy(items = state.items.with(index, item))
-        } else {
-            state.copy(items = state.items + item)
+        if (index < 0) return state.copy(items = state.items + item)
+        val current = state.items[index]
+        val diffFields = buildSet {
+            if (item.title != current.title) add(ItemField.TITLE)
+            if (item.note != current.note) add(ItemField.NOTE)
+            if (item.done != current.done) add(ItemField.DONE)
+            if (item.dueDay != current.dueDay) add(ItemField.DUE)
+            if (item.listId != current.listId) add(ItemField.LIST)
         }
+        val restored = item.copy(
+            serverId = current.serverId,
+            createAttempted = current.createAttempted,
+            serverUpdated = current.serverUpdated,
+            updated = now,
+            dirtyFields = if (current.serverId == null) ItemField.ALL else current.dirtyFields + diffFields,
+        )
+        return state.copy(items = state.items.with(index, restored))
     }
 
     /** Runs [deleteItem] on every done item of the list. */
@@ -419,7 +447,7 @@ object Lists {
      * device knows it.
      */
     fun addList(state: ListsState, title: String): WithList {
-        val cleaned = title.trim()
+        val cleaned = cleanTitle(title)
         if (cleaned.isEmpty()) return WithList(state, null)
         if (state.lists.any { !it.deleted && it.title.equals(cleaned, ignoreCase = true) }) {
             return WithList(state, null)
@@ -439,7 +467,7 @@ object Lists {
      * Inbox cannot be renamed.
      */
     fun renameList(state: ListsState, listId: String, title: String): ListsState {
-        val cleaned = title.trim()
+        val cleaned = cleanTitle(title)
         if (cleaned.isEmpty()) return state
         val index = state.lists.indexOfFirst { it.id == listId }
         if (index < 0) return state
@@ -455,8 +483,10 @@ object Lists {
 
     /**
      * Deletes a list; refused for the Inbox. A local list (no server id) is
-     * removed with all its items; a synced list and its items become
-     * tombstones the sync still has to push.
+     * removed together with its never-synced items; its items the server may
+     * already know (a server id or a create attempt) become tombstones the
+     * sync still has to push. A synced list and its items all become
+     * tombstones.
      */
     fun deleteList(state: ListsState, listId: String, now: Long): ListsState {
         val list = state.lists.firstOrNull { it.id == listId } ?: return state
@@ -464,7 +494,13 @@ object Lists {
         return if (list.serverId == null) {
             state.copy(
                 lists = state.lists.filterNot { it.id == listId },
-                items = state.items.filterNot { it.listId == listId },
+                items = state.items.mapNotNull { item ->
+                    when {
+                        item.listId != listId -> item
+                        item.serverId == null && !item.createAttempted -> null
+                        else -> item.copy(deleted = true, updated = now)
+                    }
+                },
             )
         } else {
             state.copy(

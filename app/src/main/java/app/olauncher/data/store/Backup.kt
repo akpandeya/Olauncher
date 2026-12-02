@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.net.Uri
 import app.olauncher.BuildConfig
 import app.olauncher.data.Prefs
+import app.olauncher.lists.ListsStore
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -207,7 +208,14 @@ object Backup {
             if (!files.containsKey(fileName)) {
                 val file = File(filesDir, fileName)
                 if (file.exists()) {
-                    file.delete()
+                    // lists.json has a live store ([ListsStore]); keep its
+                    // delete under the store's lock so a concurrent update
+                    // cannot interleave with the restore.
+                    if (fileName == FILE_LISTS) {
+                        synchronized(ListsStore.LOCK) { file.delete() }
+                    } else {
+                        file.delete()
+                    }
                 }
             }
         }
@@ -216,7 +224,11 @@ object Backup {
             if (file.canonicalFile.parentFile?.canonicalPath != filesDir.canonicalPath) {
                 continue
             }
-            writeFileAtomically(file, content)
+            if (fileName == FILE_LISTS) {
+                synchronized(ListsStore.LOCK) { writeFileAtomically(file, content) }
+            } else {
+                writeFileAtomically(file, content)
+            }
         }
     }
 
