@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/tasks/2",
+    "query": null,
+    "auth": "API token",
+    "body": null
+  },
+  "response": {
+    "status_line": "HTTP/1.1 404 Not Found",
+    "status": 404,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY",
+      "x-ratelimit-limit": "100",
+      "x-ratelimit-remaining": "69",
+      "x-ratelimit-reset": "1796250266",
+      "x-request-id": "IkYGoQkOAcgwynjWkWfEdhspKPRmEXKy"
+    },
+    "body": {
+      "code": 4040,
+      "message": "This task is in the trash.",
+      "details": {
+        "id": 2,
+        "project_id": 8,
+        "deleted_at": "2026-12-02T23:23:58+01:00",
+        "deleted_by": {
+          "id": 3,
+          "name": "",
+          "username": "probe-thumbline",
+          "created": "2026-12-02T23:23:25+01:00",
+          "updated": "2026-12-02T23:23:25+01:00"
+        },
+        "can_restore": true
+      }
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/tasks",
+    "query": {
+      "filter": "nonsense_field = 1"
+    },
+    "auth": "API token",
+    "body": null
+  },
+  "response": {
+    "status_line": "HTTP/1.1 400 Bad Request",
+    "status": 400,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY",
+      "x-ratelimit-limit": "100",
+      "x-ratelimit-remaining": "72",
+      "x-ratelimit-reset": "1796250266",
+      "x-request-id": "wqwyWfCWWXtbVVzDrzbuPotWNromNnIw"
+    },
+    "body": {
+      "code": 4016,
+      "message": "The task field 'nonsense_field' is invalid."
+    }
+  }
+}

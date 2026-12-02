@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/tasks/999999999",
+    "query": null,
+    "auth": "API token",
+    "body": null
+  },
+  "response": {
+    "status_line": "HTTP/1.1 404 Not Found",
+    "status": 404,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY",
+      "x-ratelimit-limit": "100",
+      "x-ratelimit-remaining": "68",
+      "x-ratelimit-reset": "1796250266",
+      "x-request-id": "cAazSLkWloZgNpRusAVnhiHFrmZRPTZU"
+    },
+    "body": {
+      "code": 4002,
+      "message": "This task does not exist"
+    }
+  }
+}

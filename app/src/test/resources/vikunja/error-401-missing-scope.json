@@ -1,0 +1,26 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/v1/projects/8/tasks",
+    "query": null,
+    "auth": "API token",
+    "body": {
+      "title": "should fail"
+    }
+  },
+  "response": {
+    "status_line": "HTTP/1.1 401 Unauthorized",
+    "status": 401,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY",
+      "x-request-id": "yzbjxFOhTZvxObBcMQiDYZtCPJrCuyyW"
+    },
+    "body": {
+      "code": 11,
+      "message": "missing, malformed, expired or otherwise invalid token provided"
+    }
+  }
+}

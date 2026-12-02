@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/tasks",
+    "query": {
+      "page": 9,
+      "per_page": 2,
+      "filter": "done = false || done_at > now-30d"
+    },
+    "auth": "API token",
+    "body": null
+  },
+  "response": {
+    "status_line": "HTTP/1.1 200 OK",
+    "status": 200,
+    "headers": {
+      "access-control-expose-headers": "x-pagination-total-pages, x-pagination-result-count",
+      "cache-control": "no-store",
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY",
+      "x-pagination-result-count": "0",
+      "x-pagination-total-pages": "0",
+      "x-ratelimit-limit": "100",
+      "x-ratelimit-remaining": "75",
+      "x-ratelimit-reset": "1796250266",
+      "x-request-id": "NYFgRGyCFfzRZgriuybypYyVbPFnuXtT"
+    },
+    "body": []
+  }
+}

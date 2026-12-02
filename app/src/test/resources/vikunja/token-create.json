@@ -1,0 +1,70 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/v1/tokens",
+    "query": null,
+    "auth": "user JWT",
+    "body": {
+      "title": "probe-thumbline",
+      "expires_at": "2026-12-03T22:23:41Z",
+      "permissions": {
+        "projects": [
+          "read_all",
+          "read_one",
+          "create",
+          "update"
+        ],
+        "tasks": [
+          "read_all",
+          "read_one",
+          "create",
+          "update",
+          "delete"
+        ],
+        "other": [
+          "user"
+        ]
+      }
+    }
+  },
+  "response": {
+    "status_line": "HTTP/1.1 201 Created",
+    "status": 201,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY",
+      "x-ratelimit-limit": "100",
+      "x-ratelimit-remaining": "96",
+      "x-ratelimit-reset": "1796250266",
+      "x-request-id": "KAcmpgoiiHAejMNKFhkVnRjQBNAtcFBF"
+    },
+    "body": {
+      "id": 2,
+      "title": "probe-thumbline",
+      "token": "<API_TOKEN>",
+      "permissions": {
+        "other": [
+          "user"
+        ],
+        "projects": [
+          "read_all",
+          "read_one",
+          "create",
+          "update"
+        ],
+        "tasks": [
+          "read_all",
+          "read_one",
+          "create",
+          "update",
+          "delete"
+        ]
+      },
+      "expires_at": "2026-12-03T22:23:41Z",
+      "created": "2026-12-02T23:23:41.712608371+01:00",
+      "owner_id": 3
+    }
+  }
+}
