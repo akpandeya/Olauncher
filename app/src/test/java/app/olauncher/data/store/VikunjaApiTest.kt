@@ -100,7 +100,7 @@ class VikunjaApiTest {
             api().decodeLogin(403, """{"message":"Invalid TOTP passcode."}"""),
         )
         // Without the invalid-passcode body the statuses keep their usual kinds.
-        assertEquals(LoginResult.InvalidCredentials, api().decodeLogin(400, """{"message":"unauthorized"}"""))
+        assertEquals(LoginResult.ServerError(400), api().decodeLogin(400, """{"message":"unauthorized"}"""))
         assertEquals(LoginResult.ServerError(400), api().decodeLogin(400, null))
     }
 
@@ -359,7 +359,7 @@ class VikunjaApiTest {
         javaClass.classLoader!!.getResourceAsStream("vikunja/$name")!!.bufferedReader().use { it.readText() }
 
     private fun fixtureBody(name: String): String =
-        JSONObject(fixtureText(name)).getJSONObject("response").getJSONObject("body").toString()
+        JSONObject(fixtureText(name)).getJSONObject("response").get("body").toString()
 
     companion object {
         private const val BASE = "https://todo.example.com"

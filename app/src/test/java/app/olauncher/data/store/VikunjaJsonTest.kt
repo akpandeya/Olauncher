@@ -272,7 +272,7 @@ class VikunjaJsonTest {
         javaClass.classLoader!!.getResourceAsStream("vikunja/$name")!!.bufferedReader().use { it.readText() }
 
     private fun fixtureBody(name: String): String =
-        JSONObject(fixtureText(name)).getJSONObject("response").getJSONObject("body").toString()
+        JSONObject(fixtureText(name)).getJSONObject("response").get("body").toString()
 
     companion object {
         private val ZONE: ZoneId = ZoneId.of("Europe/Berlin")
