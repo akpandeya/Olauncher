@@ -38,6 +38,7 @@ import kotlinx.coroutines.withContext
  * to, Delete with undo and Save. Window and IME handling follow [AddNoteSheet]
  * so it behaves like the app's other bottom sheet.
  */
+@android.annotation.SuppressLint("ResourceType") // text_colors_chip is a colour selector kept in drawable/
 object ListItemSheet {
 
     fun show(
@@ -61,7 +62,6 @@ object ListItemSheet {
             return title.trim() != item.title || note != item.note || dueDay != item.dueDay || listId != item.listId
         }
 
-        @android.annotation.SuppressLint("ResourceType") // text_colors_chip is a colour selector kept in drawable/
         fun renderDue() {
             val due = dueDay
             b.tvDueValue.isSelected = false
