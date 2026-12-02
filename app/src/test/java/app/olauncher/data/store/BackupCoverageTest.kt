@@ -13,6 +13,9 @@ class BackupCoverageTest {
     /** The stored API key file (issues #599, 9.6): excluded from every backup. */
     private val AI_KEY_FILE = "no_backup/ai_key.bin"
 
+    /** The stored Vikunja token file (lists epic): excluded from every backup. */
+    private val VIKUNJA_TOKEN_FILE = "no_backup/vikunja_token.bin"
+
     @Test
     fun everyUserDataFileIsExported() {
         assertEquals(
@@ -23,7 +26,8 @@ class BackupCoverageTest {
                 "usage_days.json",
                 "intention_history.json",
                 "review_events.json",
-                "practice_items.json"
+                "practice_items.json",
+                "lists.json"
             ),
             Backup.EXPORTED_FILES
         )
@@ -35,7 +39,8 @@ class BackupCoverageTest {
                 Backup.FILE_USAGE_DAYS,
                 Backup.FILE_INTENTION_HISTORY,
                 Backup.FILE_REVIEW_EVENTS,
-                Backup.FILE_PRACTICE_ITEMS
+                Backup.FILE_PRACTICE_ITEMS,
+                Backup.FILE_LISTS
             ),
             Backup.EXPORTED_FILES.toSet()
         )
@@ -116,6 +121,38 @@ class BackupCoverageTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun theVikunjaTokenFileIsExcludedFromEveryBackupSection() {
+        val backupRulesDoc = parseXml(resolveFile("src/main/res/xml/backup_rules.xml"))
+        val dataExtractionDoc = parseXml(resolveFile("src/main/res/xml/data_extraction_rules.xml"))
+
+        val cloudBackupEl = dataExtractionDoc.getElementsByTagName("cloud-backup").item(0) as? Element
+            ?: error("cloud-backup section not found in data_extraction_rules.xml")
+        val deviceTransferEl = dataExtractionDoc.getElementsByTagName("device-transfer").item(0) as? Element
+            ?: error("device-transfer section not found in data_extraction_rules.xml")
+
+        val sections = mapOf(
+            "backup_rules.xml <full-backup-content>" to backupRulesDoc.documentElement,
+            "data_extraction_rules.xml <cloud-backup>" to cloudBackupEl,
+            "data_extraction_rules.xml <device-transfer>" to deviceTransferEl,
+        )
+
+        for ((sectionName, section) in sections) {
+            assertTrue(
+                "Section '$sectionName' must exclude '$VIKUNJA_TOKEN_FILE'",
+                extractRootExcludes(section).contains(VIKUNJA_TOKEN_FILE),
+            )
+        }
+    }
+
+    @Test
+    fun theVikunjaTokenFileIsNeverExported() {
+        assertTrue(
+            Backup.EXPORTED_FILES.toString(),
+            Backup.EXPORTED_FILES.none { it.contains("vikunja_token") },
+        )
     }
 
     @Test

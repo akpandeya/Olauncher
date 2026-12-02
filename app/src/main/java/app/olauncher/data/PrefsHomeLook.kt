@@ -6,6 +6,9 @@ import androidx.core.content.edit
 import app.olauncher.helper.MusicPulse
 import app.olauncher.helper.WeatherIconStyle
 import app.olauncher.data.Prefs.Companion.BATTERY_MODE
+import app.olauncher.data.Prefs.Companion.LISTS_LAST_SYNC
+import app.olauncher.data.Prefs.Companion.VIKUNJA_BASE_URL
+import app.olauncher.data.Prefs.Companion.VIKUNJA_LAPSED
 import app.olauncher.data.Prefs.Companion.BATTERY_MODE_AUTO
 import app.olauncher.data.Prefs.Companion.BRIGHTNESS_FULL
 import app.olauncher.data.Prefs.Companion.SWIPE_RIGHT_ACTION
@@ -81,6 +84,15 @@ interface HomeLookPrefs {
     var swipeRightAction: Int
 
     var todayOrderSmart: Boolean
+
+    /** The Vikunja server base URL the user paired with; empty = not set. Key: [Prefs.Companion.VIKUNJA_BASE_URL]. */
+    var vikunjaBaseUrl: String
+
+    /** True when a Vikunja token that used to work got 401 (revoked or account removed). Key: [Prefs.Companion.VIKUNJA_LAPSED]. */
+    var vikunjaLapsed: Boolean
+
+    /** Epoch millis of the last successful lists sync; 0 = never synced. Key: [Prefs.Companion.LISTS_LAST_SYNC]. */
+    var listsLastSync: Long
 }
 
 internal class HomeLookPrefsStore(private val prefs: SharedPreferences) : HomeLookPrefs {
@@ -239,4 +251,16 @@ internal class HomeLookPrefsStore(private val prefs: SharedPreferences) : HomeLo
     override var todayOrderSmart: Boolean
         get() = prefs.getBoolean(TODAY_ORDER_SMART, true)
         set(value) = prefs.edit { putBoolean(TODAY_ORDER_SMART, value).apply() }
+
+    override var vikunjaBaseUrl: String
+        get() = prefs.getString(VIKUNJA_BASE_URL, "") ?: ""
+        set(value) = prefs.edit { putString(VIKUNJA_BASE_URL, value).apply() }
+
+    override var vikunjaLapsed: Boolean
+        get() = prefs.getBoolean(VIKUNJA_LAPSED, false)
+        set(value) = prefs.edit { putBoolean(VIKUNJA_LAPSED, value).apply() }
+
+    override var listsLastSync: Long
+        get() = prefs.getLong(LISTS_LAST_SYNC, 0L)
+        set(value) = prefs.edit { putLong(LISTS_LAST_SYNC, value).apply() }
 }

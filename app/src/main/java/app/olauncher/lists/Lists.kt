@@ -1,0 +1,580 @@
+package app.olauncher.lists
+
+import java.util.UUID
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * One list of the Lists feature (Vikunja-style checklists kept on-device and
+ * synced to a Vikunja server; see [Lists]). [id] is local ("l-" + UUID) and
+ * stable across sync; [serverId] is the row id on the server, null until the
+ * list was created there. [position] orders the lists; [isInbox] marks the
+ * single Inbox, which cannot be renamed or deleted. [hexColor] and [ownerName]
+ * come from the server. [deleted] items are tombstones kept until the sync
+ * pushes them; [dirty] lists have local changes not yet pushed.
+ */
+data class TodoList(
+    val id: String,
+    val serverId: Long? = null,
+    val title: String,
+    val position: Int = 0,
+    val isInbox: Boolean = false,
+    val hexColor: String = "",
+    val ownerName: String = "",
+    val deleted: Boolean = false,
+    val dirty: Boolean = false,
+)
+
+/**
+ * Which fields of a [TodoItem] have local changes not yet pushed to the server
+ * ([ItemField.ALL] for items that have never been synced, so the first push
+ * sends everything).
+ */
+enum class ItemField {
+    TITLE,
+    NOTE,
+    DONE,
+    DUE,
+    LIST,
+    ;
+
+    companion object {
+        val ALL: Set<ItemField> = setOf(TITLE, NOTE, DONE, DUE, LIST)
+    }
+}
+
+/**
+ * One checklist entry inside a [TodoList]. [id] is local ("i-" + UUID);
+ * [serverId] is the row id on the server, null until created there.
+ * [doneAt] is epoch millis of the last completion, null when open. [dueDay]
+ * is a local epoch day. [dirtyFields] lists what changed since the last sync
+ * ([ItemField.ALL] while never synced); [createAttempted] says a server create
+ * was already tried (so a local delete must become a tombstone, not a silent
+ * drop). [serverUpdated] is the server's opaque updated marker for conflict
+ * checks.
+ */
+data class TodoItem(
+    val id: String,
+    val listId: String,
+    val serverId: Long? = null,
+    val title: String,
+    val note: String = "",
+    val done: Boolean = false,
+    val doneAt: Long? = null,
+    val dueDay: Long? = null,
+    val created: Long,
+    val updated: Long,
+    val dirtyFields: Set<ItemField> = ItemField.ALL,
+    val deleted: Boolean = false,
+    val createAttempted: Boolean = false,
+    val serverUpdated: String = "",
+)
+
+/**
+ * The whole Lists feature state as stored in `lists.json` and synced. [failed]
+ * lists ids of items the last sync could not push (kept to at most
+ * [Lists.MAX_FAILED]).
+ */
+data class ListsState(
+    val version: Int = 1,
+    val serverKey: String = "",
+    val lists: List<TodoList> = emptyList(),
+    val items: List<TodoItem> = emptyList(),
+    val lastSyncOk: Long? = null,
+    val failed: List<String> = emptyList(),
+)
+
+/** JSON codec for [ListsState], same approach as the notes codec in `helper/Notes.kt`. */
+object ListsCodec {
+
+    /** Full lossless encoding of [state]; every field round trips. */
+    fun encode(state: ListsState): String {
+        val root = JSONObject()
+            .put("version", state.version)
+            .put("serverKey", state.serverKey)
+        val lists = JSONArray()
+        for (l in state.lists) {
+            lists.put(
+                JSONObject()
+                    .put("id", l.id)
+                    .put("title", l.title)
+                    .put("position", l.position)
+                    .put("isInbox", l.isInbox)
+                    .put("hexColor", l.hexColor)
+                    .put("ownerName", l.ownerName)
+                    .put("deleted", l.deleted)
+                    .put("dirty", l.dirty)
+                    .apply { l.serverId?.let { put("serverId", it) } }
+            )
+        }
+        val items = JSONArray()
+        for (i in state.items) {
+            items.put(
+                JSONObject()
+                    .put("id", i.id)
+                    .put("listId", i.listId)
+                    .put("title", i.title)
+                    .put("note", i.note)
+                    .put("done", i.done)
+                    .put("created", i.created)
+                    .put("updated", i.updated)
+                    .put("deleted", i.deleted)
+                    .put("createAttempted", i.createAttempted)
+                    .put("serverUpdated", i.serverUpdated)
+                    .apply {
+                        i.serverId?.let { put("serverId", it) }
+                        i.doneAt?.let { put("doneAt", it) }
+                        i.dueDay?.let { put("dueDay", it) }
+                        put("dirtyFields", JSONArray(i.dirtyFields.map { it.name }))
+                    }
+            )
+        }
+        root.put("lists", lists)
+        root.put("items", items)
+        state.lastSyncOk?.let { root.put("lastSyncOk", it) }
+        if (state.failed.isNotEmpty()) root.put("failed", JSONArray(state.failed))
+        return root.toString()
+    }
+
+    /**
+     * Corrupt top-level input gives an empty state; a single bad list or item
+     * is skipped; unknown fields are ignored.
+     */
+    fun decode(text: String): ListsState {
+        if (text.isBlank()) return ListsState()
+        return try {
+            val root = JSONObject(text)
+            val lists = ArrayList<TodoList>()
+            val listsArray = root.optJSONArray("lists")
+            if (listsArray != null) {
+                for (i in 0 until listsArray.length()) {
+                    try {
+                        val o = listsArray.optJSONObject(i) ?: continue
+                        val id = o.optString("id", "")
+                        if (id.isEmpty()) continue
+                        lists.add(
+                            TodoList(
+                                id = id,
+                                serverId = o.optLongOrNull("serverId"),
+                                title = o.optString("title", ""),
+                                position = o.optInt("position", 0),
+                                isInbox = o.optBoolean("isInbox", false),
+                                hexColor = o.optString("hexColor", ""),
+                                ownerName = o.optString("ownerName", ""),
+                                deleted = o.optBoolean("deleted", false),
+                                dirty = o.optBoolean("dirty", false),
+                            )
+                        )
+                    } catch (_: Exception) {
+                        // A single bad list is skipped.
+                    }
+                }
+            }
+            val items = ArrayList<TodoItem>()
+            val itemsArray = root.optJSONArray("items")
+            if (itemsArray != null) {
+                for (i in 0 until itemsArray.length()) {
+                    try {
+                        val o = itemsArray.optJSONObject(i) ?: continue
+                        val id = o.optString("id", "")
+                        if (id.isEmpty()) continue
+                        items.add(
+                            TodoItem(
+                                id = id,
+                                listId = o.optString("listId", ""),
+                                serverId = o.optLongOrNull("serverId"),
+                                title = o.optString("title", ""),
+                                note = o.optString("note", ""),
+                                done = o.optBoolean("done", false),
+                                doneAt = o.optLongOrNull("doneAt"),
+                                dueDay = o.optLongOrNull("dueDay"),
+                                created = o.optLong("created", 0L),
+                                updated = o.optLong("updated", 0L),
+                                dirtyFields = decodeFields(o.optJSONArray("dirtyFields")),
+                                deleted = o.optBoolean("deleted", false),
+                                createAttempted = o.optBoolean("createAttempted", false),
+                                serverUpdated = o.optString("serverUpdated", ""),
+                            )
+                        )
+                    } catch (_: Exception) {
+                        // A single bad item is skipped.
+                    }
+                }
+            }
+            ListsState(
+                version = root.optInt("version", 1),
+                serverKey = root.optString("serverKey", ""),
+                lists = lists,
+                items = items,
+                lastSyncOk = root.optLongOrNull("lastSyncOk"),
+                failed = decodeStrings(root.optJSONArray("failed")),
+            )
+        } catch (_: Exception) {
+            ListsState()
+        }
+    }
+
+    private fun JSONObject.optLongOrNull(name: String): Long? =
+        if (has(name) && !isNull(name)) optLong(name) else null
+
+    private fun decodeFields(array: JSONArray?): Set<ItemField> {
+        if (array == null) return ItemField.ALL
+        val fields = HashSet<ItemField>()
+        for (i in 0 until array.length()) {
+            val name = array.optString(i, "")
+            val field = try {
+                ItemField.valueOf(name)
+            } catch (_: IllegalArgumentException) {
+                null
+            } ?: continue
+            fields.add(field)
+        }
+        return fields
+    }
+
+    private fun decodeStrings(array: JSONArray?): List<String> {
+        if (array == null) return emptyList()
+        return (0 until array.length()).mapNotNull { array.optString(it, "").takeIf { s -> s.isNotEmpty() } }
+    }
+}
+
+/**
+ * Pure list logic for the Lists feature; every function returns a NEW
+ * [ListsState] (or a named result carrying one) and never mutates its input.
+ *
+ * Dirty-field rule for item mutations: an item whose [TodoItem.serverId] is
+ * null has never been synced, so its dirty set stays [ItemField.ALL]; a synced
+ * item accumulates only the fields that actually changed. Every applied item
+ * mutation also stamps `updated = now`.
+ */
+object Lists {
+    const val MAX_TITLE_CHARS = 300
+    const val MAX_NOTE_CHARS = 2000
+    const val MAX_FAILED = 20
+    const val INBOX_TITLE = "Inbox"
+    const val SHOPPING_TITLE = "Shopping"
+    private val WHITESPACE = Regex("""\s+""")
+
+    /** [addMany]'s result: the new state and how many items it actually added. */
+    data class Added(val state: ListsState, val added: Int)
+
+    /** [addList]'s result: the new state and the created list, or null when refused. */
+    data class WithList(val state: ListsState, val list: TodoList?)
+
+    /** One-line title: whitespace collapsed, capped at [MAX_TITLE_CHARS]. Empty if blank. */
+    fun cleanTitle(text: String): String = text.trim().replace(WHITESPACE, " ").take(MAX_TITLE_CHARS).trim()
+
+    /** Adds an open item. Blank titles and unknown or deleted lists leave the state as it is. */
+    fun addItem(state: ListsState, listId: String, title: String, now: Long, dueDay: Long? = null): ListsState {
+        val cleaned = cleanTitle(title)
+        if (cleaned.isEmpty()) return state
+        val list = state.lists.firstOrNull { it.id == listId } ?: return state
+        if (list.deleted) return state
+        val item = TodoItem(
+            id = "i-" + UUID.randomUUID().toString(),
+            listId = listId,
+            title = cleaned,
+            dueDay = dueDay,
+            created = now,
+            updated = now,
+        )
+        return state.copy(items = state.items + item)
+    }
+
+    /**
+     * Adds several items at once. Blank titles are skipped, as are titles that
+     * equal (case-insensitively) an OPEN item — not done, not deleted — of the
+     * same list, including duplicates earlier in the batch.
+     */
+    fun addMany(state: ListsState, listId: String, titles: List<String>, now: Long): Added {
+        val list = state.lists.firstOrNull { it.id == listId }
+        if (list == null || list.deleted) return Added(state, 0)
+        val openTitles = state.items
+            .filter { it.listId == listId && !it.deleted && !it.done }
+            .mapTo(HashSet()) { it.title.lowercase() }
+        var updated = state
+        var added = 0
+        for (raw in titles) {
+            val cleaned = cleanTitle(raw)
+            if (cleaned.isEmpty()) continue
+            if (!openTitles.add(cleaned.lowercase())) continue
+            updated = addItem(updated, listId, raw, now)
+            added++
+        }
+        return Added(updated, added)
+    }
+
+    /** Flips done: sets [TodoItem.doneAt] when completing, clears it when reopening. */
+    fun toggleDone(state: ListsState, itemId: String, now: Long): ListsState {
+        val index = state.items.indexOfFirst { it.id == itemId }
+        if (index < 0) return state
+        val item = state.items[index]
+        if (item.deleted) return state
+        val done = !item.done
+        val updated = item.copy(
+            done = done,
+            doneAt = if (done) now else null,
+            updated = now,
+            dirtyFields = dirtyFor(item, ItemField.DONE),
+        )
+        return state.copy(items = state.items.with(index, updated))
+    }
+
+    /**
+     * Edits title, note and due day in one call; only fields that actually
+     * changed are marked dirty. A blank title keeps the old one; the note is
+     * capped at [MAX_NOTE_CHARS].
+     */
+    fun edit(state: ListsState, itemId: String, title: String, note: String, dueDay: Long?, now: Long): ListsState {
+        val index = state.items.indexOfFirst { it.id == itemId }
+        if (index < 0) return state
+        val item = state.items[index]
+        if (item.deleted) return state
+        val cleanedTitle = cleanTitle(title)
+        val newTitle = if (cleanedTitle.isNotEmpty()) cleanedTitle else item.title
+        val newNote = note.take(MAX_NOTE_CHARS)
+        val newDue = dueDay
+        var changed = false
+        var fields = item.dirtyFields
+        if (item.serverId != null) {
+            fields = item.dirtyFields.toMutableSet()
+            if (newTitle != item.title) {
+                fields.add(ItemField.TITLE)
+                changed = true
+            }
+            if (newNote != item.note) {
+                fields.add(ItemField.NOTE)
+                changed = true
+            }
+            if (newDue != item.dueDay) {
+                fields.add(ItemField.DUE)
+                changed = true
+            }
+        } else {
+            changed = newTitle != item.title || newNote != item.note || newDue != item.dueDay
+        }
+        if (!changed) return state
+        val updated = item.copy(
+            title = newTitle,
+            note = newNote,
+            dueDay = newDue,
+            updated = now,
+            dirtyFields = fields,
+        )
+        return state.copy(items = state.items.with(index, updated))
+    }
+
+    /**
+     * Moves an item to another list; the same list, an unknown list, a deleted
+     * target list or a deleted item is unchanged.
+     */
+    fun moveItem(state: ListsState, itemId: String, listId: String, now: Long): ListsState {
+        val index = state.items.indexOfFirst { it.id == itemId }
+        if (index < 0) return state
+        val item = state.items[index]
+        if (item.deleted) return state
+        if (item.listId == listId) return state
+        val target = state.lists.firstOrNull { it.id == listId } ?: return state
+        if (target.deleted) return state
+        val updated = item.copy(
+            listId = listId,
+            updated = now,
+            dirtyFields = dirtyFor(item, ItemField.LIST),
+        )
+        return state.copy(items = state.items.with(index, updated))
+    }
+
+    /**
+     * Deletes an item. A never-synced local item (no server id and no create
+     * attempt yet) is removed outright; anything the server may know about
+     * becomes a tombstone the sync still has to push.
+     */
+    fun deleteItem(state: ListsState, itemId: String, now: Long): ListsState {
+        val item = state.items.firstOrNull { it.id == itemId } ?: return state
+        return if (item.serverId == null && !item.createAttempted) {
+            state.copy(items = state.items.filterNot { it.id == itemId })
+        } else {
+            val index = state.items.indexOfFirst { it.id == itemId }
+            state.copy(items = state.items.with(index, item.copy(deleted = true, updated = now)))
+        }
+    }
+
+    /**
+     * Puts a previous snapshot of an item back: replaces by id or re-adds it.
+     * When the item still exists, the snapshot's content replaces the current
+     * content but the server identity ([TodoItem.serverId],
+     * [TodoItem.createAttempted], [TodoItem.serverUpdated]) stays as it is: the
+     * server already knows the item, so a snapshot from before the sync must
+     * not resurrect a stale server id. Dirty fields follow the usual rule —
+     * [ItemField.ALL] for a never-synced item, otherwise the current dirty
+     * set plus every field that differs between snapshot and current.
+     */
+    fun restoreItem(state: ListsState, item: TodoItem, now: Long): ListsState {
+        val index = state.items.indexOfFirst { it.id == item.id }
+        if (index < 0) return state.copy(items = state.items + item)
+        val current = state.items[index]
+        val diffFields = buildSet {
+            if (item.title != current.title) add(ItemField.TITLE)
+            if (item.note != current.note) add(ItemField.NOTE)
+            if (item.done != current.done) add(ItemField.DONE)
+            if (item.dueDay != current.dueDay) add(ItemField.DUE)
+            if (item.listId != current.listId) add(ItemField.LIST)
+        }
+        val restored = item.copy(
+            serverId = current.serverId,
+            createAttempted = current.createAttempted,
+            serverUpdated = current.serverUpdated,
+            updated = now,
+            dirtyFields = if (current.serverId == null) ItemField.ALL else current.dirtyFields + diffFields,
+        )
+        return state.copy(items = state.items.with(index, restored))
+    }
+
+    /** Runs [deleteItem] on every done item of the list. */
+    fun clearDone(state: ListsState, listId: String, now: Long): ListsState {
+        val done = state.items.filter { it.listId == listId && it.done && !it.deleted }
+        var updated = state
+        for (item in done) {
+            updated = deleteItem(updated, item.id, now)
+        }
+        return updated
+    }
+
+    /**
+     * Adds a new local list. Refused (null list) when the title is blank or a
+     * non-deleted list already has that title case-insensitively. The new list
+     * goes last (`position = max + 1`) and is dirty, since only the local
+     * device knows it.
+     */
+    fun addList(state: ListsState, title: String): WithList {
+        val cleaned = cleanTitle(title)
+        if (cleaned.isEmpty()) return WithList(state, null)
+        if (state.lists.any { !it.deleted && it.title.equals(cleaned, ignoreCase = true) }) {
+            return WithList(state, null)
+        }
+        val position = (state.lists.maxOfOrNull { it.position } ?: -1) + 1
+        val list = TodoList(
+            id = "l-" + UUID.randomUUID().toString(),
+            title = cleaned,
+            position = position,
+            dirty = true,
+        )
+        return WithList(state.copy(lists = state.lists + list), list)
+    }
+
+    /**
+     * Renames a list: same uniqueness rule as [addList]; marks it dirty. The
+     * Inbox cannot be renamed.
+     */
+    fun renameList(state: ListsState, listId: String, title: String): ListsState {
+        val cleaned = cleanTitle(title)
+        if (cleaned.isEmpty()) return state
+        val index = state.lists.indexOfFirst { it.id == listId }
+        if (index < 0) return state
+        val list = state.lists[index]
+        if (list.isInbox) return state
+        if (state.lists.any { !it.deleted && it.id != listId && it.title.equals(cleaned, ignoreCase = true) }) {
+            return state
+        }
+        if (cleaned == list.title) return state
+        val updated = list.copy(title = cleaned, dirty = true)
+        return state.copy(lists = state.lists.with(index, updated))
+    }
+
+    /**
+     * Deletes a list; refused for the Inbox. A local list (no server id) is
+     * removed together with its never-synced items; its items the server may
+     * already know (a server id or a create attempt) become tombstones the
+     * sync still has to push. A synced list and its items all become
+     * tombstones.
+     */
+    fun deleteList(state: ListsState, listId: String, now: Long): ListsState {
+        val list = state.lists.firstOrNull { it.id == listId } ?: return state
+        if (list.isInbox) return state
+        return if (list.serverId == null) {
+            state.copy(
+                lists = state.lists.filterNot { it.id == listId },
+                items = state.items.mapNotNull { item ->
+                    when {
+                        item.listId != listId -> item
+                        item.serverId == null && !item.createAttempted -> null
+                        else -> item.copy(deleted = true, updated = now)
+                    }
+                },
+            )
+        } else {
+            state.copy(
+                lists = state.lists.map { if (it.id == listId) it.copy(deleted = true) else it },
+                items = state.items.map {
+                    if (it.listId == listId && !it.deleted) it.copy(deleted = true, updated = now) else it
+                },
+            )
+        }
+    }
+
+    /** The first non-deleted list titled [title] (case-insensitive), or null. */
+    fun findListByTitle(state: ListsState, title: String): TodoList? {
+        val cleaned = title.trim()
+        if (cleaned.isEmpty()) return null
+        return state.lists.firstOrNull { !it.deleted && it.title.equals(cleaned, ignoreCase = true) }
+    }
+
+    /** The Inbox: the non-deleted list marked isInbox, else one titled "Inbox". */
+    fun inbox(state: ListsState): TodoList? {
+        return state.lists.firstOrNull { !it.deleted && it.isInbox }
+            ?: state.lists.firstOrNull { !it.deleted && it.title.equals(INBOX_TITLE, ignoreCase = true) }
+    }
+
+    /**
+     * Creates the starting lists ("Inbox", "Shopping") — but only when the
+     * state has no lists at all, so it runs exactly once.
+     */
+    fun seedIfEmpty(state: ListsState): ListsState {
+        if (state.lists.isNotEmpty()) return state
+        return state.copy(
+            lists = listOf(
+                TodoList(
+                    id = "l-" + UUID.randomUUID().toString(),
+                    title = INBOX_TITLE,
+                    position = 0,
+                    isInbox = true,
+                    dirty = true,
+                ),
+                TodoList(
+                    id = "l-" + UUID.randomUUID().toString(),
+                    title = SHOPPING_TITLE,
+                    position = 1,
+                    dirty = true,
+                ),
+            )
+        )
+    }
+
+    /**
+     * The items a list screen shows: not deleted, open items first ordered by
+     * creation time ascending, then done items by completion time descending.
+     */
+    fun visibleItems(state: ListsState, listId: String): List<TodoItem> {
+        val items = state.items.filter { it.listId == listId && !it.deleted }
+        val open = items.filter { !it.done }.sortedBy { it.created }
+        val done = items.filter { it.done }.sortedByDescending { it.doneAt ?: Long.MIN_VALUE }
+        return open + done
+    }
+
+    /** How many not-deleted items of the list are still open. */
+    fun openCount(state: ListsState, listId: String): Int {
+        return state.items.count { it.listId == listId && !it.deleted && !it.done }
+    }
+
+    /** Never-synced items keep the full dirty set; synced items add just [field]. */
+    private fun dirtyFor(item: TodoItem, field: ItemField): Set<ItemField> {
+        if (item.serverId == null) return ItemField.ALL
+        return item.dirtyFields + field
+    }
+
+    private fun <T> List<T>.with(index: Int, value: T): List<T> {
+        val result = toMutableList()
+        result[index] = value
+        return result
+    }
+}
