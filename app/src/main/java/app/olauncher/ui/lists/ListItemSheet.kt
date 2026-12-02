@@ -61,6 +61,7 @@ object ListItemSheet {
             return title.trim() != item.title || note != item.note || dueDay != item.dueDay || listId != item.listId
         }
 
+        @android.annotation.SuppressLint("ResourceType") // text_colors_chip is a colour selector kept in drawable/
         fun renderDue() {
             val due = dueDay
             b.tvDueValue.isSelected = false
