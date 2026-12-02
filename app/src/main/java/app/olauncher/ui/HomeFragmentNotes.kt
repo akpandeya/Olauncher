@@ -9,42 +9,88 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.view.isVisible
 import androidx.core.widget.TextViewCompat
+import androidx.lifecycle.lifecycleScope
+import androidx.navigation.fragment.findNavController
 import java.time.LocalDate
 import app.olauncher.R
+import app.olauncher.helper.AppScope
 import app.olauncher.helper.Haptics
 import app.olauncher.helper.Note
 import app.olauncher.helper.NotesStore
 import app.olauncher.helper.Notes
 import app.olauncher.helper.UndoMessage
 import app.olauncher.helper.createDialog
+import app.olauncher.lists.Lists
+import app.olauncher.lists.ListsSync
+import app.olauncher.lists.ListsStore
+import app.olauncher.ui.today.cards.ListsCardLines
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private fun HomeFragment.notesStore() = NotesStore({ prefs.notesJson }, { prefs.notesJson = it })
 
-/** Shows the oldest open note as one line, or hides the line when there is none or the setting is off. */
+private fun HomeFragment.listsStore() = ListsStore(requireContext())
+
+/**
+ * Shows the next open Inbox item (first due, else first undated) as one line, or a
+ * Lists hint when the Inbox is empty so the line still opens the Lists screen.
+ * Hidden while the home Notes setting is off. The store is read off the main thread.
+ */
 internal fun HomeFragment.populateNoteLine() {
     if (_binding == null) return
-    val all = if (prefs.homeNotes) notesStore().all() else emptyList()
-    val today = LocalDate.now()
-    val note = Notes.top(all, today)
-    val more = Notes.moreText(Notes.moreCount(all, today), getString(R.string.note_home_more))
-    val text = note?.let { getString(R.string.note_home_line, Notes.displayText(it)) }
-    // Skip unchanged text: the line is a live region and would be re-announced every second.
-    if (binding.noteLine.text.toString() != text.orEmpty()) binding.noteLine.text = text
-    binding.noteLine.isVisible = text != null
-    binding.noteMore.text = more
-    binding.noteMore.isVisible = text != null && more != null
-    binding.noteRow.isVisible = text != null
+    if (!prefs.homeNotes) {
+        binding.noteRow.isVisible = false
+        return
+    }
+    val store = listsStore()
+    viewLifecycleOwner.lifecycleScope.launch {
+        val state = withContext(Dispatchers.IO) { store.read() }
+        if (_binding == null) return@launch
+        val lines = ListsCardLines.select(state, LocalDate.now())
+        val item = lines.home
+        val text = getString(R.string.note_home_line, item?.title ?: getString(R.string.lists_title))
+        // Skip unchanged text: the line is a live region and would be re-announced every second.
+        if (binding.noteLine.text.toString() != text) binding.noteLine.text = text
+        val more = Notes.moreText((lines.inboxOpenCount - 1).coerceAtLeast(0), getString(R.string.note_home_more))
+        binding.noteMore.text = more
+        binding.noteMore.isVisible = item != null && more != null
+        binding.noteRow.isVisible = true
+    }
 }
 
-/** Tap on the note line: mark the shown note done, with Undo, and show the next one. */
+/** Tap on the note line: tick the shown Inbox item with Undo, or open Lists when there is none. */
 internal fun HomeFragment.markTopNoteDone() {
-    val store = notesStore()
-    val note = store.top(LocalDate.now()) ?: return
-    store.markDone(note.id)
-    populateNoteLine()
-    UndoMessage.show(activity, getString(R.string.note_marked_done)) {
-        store.markDone(note.id, done = false)
+    val store = listsStore()
+    val appContext = requireContext().applicationContext
+    viewLifecycleOwner.lifecycleScope.launch {
+        val state = withContext(Dispatchers.IO) { store.read() }
+        val item = ListsCardLines.select(state, LocalDate.now()).home
+        if (item == null) {
+            openLists()
+            return@launch
+        }
+        withContext(Dispatchers.IO) {
+            store.update { Lists.toggleDone(it, item.id, System.currentTimeMillis()) }
+            ListsSync.requestSoon(appContext)
+        }
         populateNoteLine()
+        UndoMessage.show(activity, getString(R.string.lists_undo_item_done)) {
+            AppScope.scope.launch {
+                store.update { Lists.restoreItem(it, item, System.currentTimeMillis()) }
+                ListsSync.requestSoon(appContext)
+                withContext(Dispatchers.Main) { populateNoteLine() }
+            }
+        }
+    }
+}
+
+/** Opens the Lists overview from the home line. */
+internal fun HomeFragment.openLists() {
+    try {
+        findNavController().navigate(R.id.action_global_listsFragment)
+    } catch (e: Exception) {
+        android.util.Log.w("HomeFragment", "openLists failed", e)
     }
 }
 

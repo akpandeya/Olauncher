@@ -137,11 +137,12 @@ class TodayTypeScaleTest {
     }
 
     @Test
-    fun `all seven today card layouts use TodayCard text styles and have no raw sp sizes`() {
+    fun `today card layouts use TodayCard text styles and have no raw sp sizes`() {
         val cardLayouts = listOf(
             "src/main/res/layout/card_wellbeing.xml",
             "src/main/res/layout/card_weather.xml",
             "src/main/res/layout/card_notes.xml",
+            "src/main/res/layout/card_lists.xml",
             "src/main/res/layout/card_week.xml",
             "src/main/res/layout/card_saved.xml",
             "src/main/res/layout/card_next_up.xml",

@@ -37,6 +37,14 @@ class TodayCardTest {
     }
 
     @Test
+    fun `today cards list contains lists card`() {
+        val lists = TodayCards.all.firstOrNull { it.key == app.olauncher.ui.today.cards.ListsCard.KEY }
+        assertNotNull(lists)
+        assertEquals("lists", lists?.key)
+        assertEquals(R.string.lists_card_title, lists?.titleRes)
+    }
+
+    @Test
     fun `today cards list contains wellbeing card`() {
         val wellbeing = TodayCards.all.firstOrNull { it.key == app.olauncher.ui.today.cards.WellbeingCard.KEY }
         assertNotNull(wellbeing)

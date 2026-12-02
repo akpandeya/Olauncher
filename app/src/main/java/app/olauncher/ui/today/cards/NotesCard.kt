@@ -45,6 +45,10 @@ object NotesCard : TodayCard {
         return NotesStore({ prefs.notesJson }, { prefs.notesJson = it })
     }
 
+    /** The old notes are only worth showing while the Notes screen still has open entries to migrate. */
+    override fun hasContent(context: Context): Boolean =
+        Notes.open(store(context).all()).isNotEmpty()
+
     override fun createView(inflater: LayoutInflater, parent: ViewGroup, fragment: Fragment): View {
         val b = CardNotesBinding.inflate(inflater, parent, false)
         ViewCompat.setAccessibilityHeading(b.tvCardTitle, true)
