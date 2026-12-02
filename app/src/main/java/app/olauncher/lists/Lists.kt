@@ -513,6 +513,33 @@ object Lists {
         }
     }
 
+    /**
+     * Puts a deleted list and its items back onto [state] by id, without
+     * touching anything else. A list that still exists keeps the server
+     * identity it has now ([TodoList.serverId]) and is marked dirty when its
+     * restored content differs from the current one; a list the current state
+     * no longer has is re-added from [list]. Every item goes through
+     * [restoreItem], so items are re-added or un-tombstoned and synced items
+     * keep their current server identity instead of a stale one from [items].
+     */
+    fun restoreList(state: ListsState, list: TodoList, items: List<TodoItem>, now: Long): ListsState {
+        val index = state.lists.indexOfFirst { it.id == list.id }
+        var updated = if (index < 0) {
+            state.copy(lists = state.lists + list)
+        } else {
+            val current = state.lists[index]
+            val restored = list.copy(
+                serverId = current.serverId,
+                dirty = current.dirty || list != current,
+            )
+            state.copy(lists = state.lists.toMutableList().also { it[index] = restored })
+        }
+        for (item in items) {
+            updated = restoreItem(updated, item, now)
+        }
+        return updated
+    }
+
     /** The first non-deleted list titled [title] (case-insensitive), or null. */
     fun findListByTitle(state: ListsState, title: String): TodoList? {
         val cleaned = title.trim()

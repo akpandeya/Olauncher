@@ -12,6 +12,7 @@ import android.view.WindowManager
 import androidx.appcompat.content.res.AppCompatResources
 import app.olauncher.R
 import app.olauncher.databinding.DialogListItemBinding
+import app.olauncher.helper.AppScope
 import app.olauncher.helper.Haptics
 import app.olauncher.helper.Notes
 import app.olauncher.helper.OlDialog
@@ -20,7 +21,6 @@ import app.olauncher.helper.createDialog
 import app.olauncher.helper.getColorFromAttr
 import app.olauncher.helper.showPopupMenu
 import app.olauncher.lists.Lists
-import app.olauncher.lists.ListsState
 import app.olauncher.lists.ListsStore
 import app.olauncher.lists.ListsSync
 import app.olauncher.lists.TodoItem
@@ -108,20 +108,23 @@ object ListItemSheet {
         fun delete() {
             dialog.dismiss()
             Haptics.perform(b.root, Haptics.Kind.REJECT)
+            val appContext = context.applicationContext
             scope.launch {
-                var snapshot: ListsState? = null
+                var oldItem: TodoItem? = null
                 withContext(Dispatchers.IO) {
-                    snapshot = store.read()
-                    store.update { Lists.deleteItem(it, item.id, System.currentTimeMillis()) }
-                    ListsSync.requestSoon(context)
+                    store.update { state ->
+                        oldItem = state.items.firstOrNull { it.id == item.id }
+                        Lists.deleteItem(state, item.id, System.currentTimeMillis())
+                    }
+                    ListsSync.requestSoon(appContext)
                 }
                 onChanged()
-                val restore = snapshot
+                val restore = oldItem
                 if (restore != null) {
                     UndoMessage.show(context as? Activity, context.getString(R.string.lists_undo_item_deleted)) {
-                        scope.launch {
-                            withContext(Dispatchers.IO) { store.update { restore } }
-                            onChanged()
+                        AppScope.scope.launch {
+                            store.update { state -> Lists.restoreItem(state, restore, System.currentTimeMillis()) }
+                            withContext(Dispatchers.Main) { onChanged() }
                         }
                     }
                 }
@@ -165,24 +168,25 @@ object ListItemSheet {
             Haptics.tick(b.btnItemSave)
             saved = true
             dialog.dismiss()
+            val appContext = context.applicationContext
             scope.launch {
-                var snapshot: ListsState? = null
+                var oldItem: TodoItem? = null
                 withContext(Dispatchers.IO) {
-                    snapshot = store.read()
                     store.update { state ->
+                        oldItem = state.items.firstOrNull { it.id == item.id }
                         var updated = Lists.edit(state, item.id, title, note, dueDay, System.currentTimeMillis())
                         if (moved) updated = Lists.moveItem(updated, item.id, listId, System.currentTimeMillis())
                         updated
                     }
-                    ListsSync.requestSoon(context)
+                    ListsSync.requestSoon(appContext)
                 }
                 onChanged()
-                val restore = snapshot
+                val restore = oldItem
                 if (moved && restore != null) {
                     UndoMessage.show(context as? Activity, context.getString(R.string.lists_undo_moved, movedTitle)) {
-                        scope.launch {
-                            withContext(Dispatchers.IO) { store.update { restore } }
-                            onChanged()
+                        AppScope.scope.launch {
+                            store.update { state -> Lists.restoreItem(state, restore, System.currentTimeMillis()) }
+                            withContext(Dispatchers.Main) { onChanged() }
                         }
                     }
                 }

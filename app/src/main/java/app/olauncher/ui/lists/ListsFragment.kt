@@ -16,6 +16,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import app.olauncher.R
 import app.olauncher.data.Prefs
 import app.olauncher.databinding.FragmentListsBinding
+import app.olauncher.helper.AppScope
 import app.olauncher.helper.Haptics
 import app.olauncher.helper.Notes
 import app.olauncher.helper.SystemMotion
@@ -28,6 +29,7 @@ import app.olauncher.lists.ListsState
 import app.olauncher.lists.ListsStatus
 import app.olauncher.lists.ListsStore
 import app.olauncher.lists.ListsSync
+import app.olauncher.lists.TodoItem
 import app.olauncher.lists.TodoList
 import app.olauncher.ui.AppAction
 import app.olauncher.ui.BaseFragment
@@ -48,6 +50,7 @@ class ListsFragment : BaseFragment(), OverviewHost {
     private lateinit var prefs: Prefs
     private lateinit var store: ListsStore
     private lateinit var adapter: ListsAdapter
+    private lateinit var appContext: Context
     private var state: ListsState = ListsState()
     private var animateCards = true
     private var statusAnimator: ObjectAnimator? = null
@@ -60,7 +63,9 @@ class ListsFragment : BaseFragment(), OverviewHost {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         prefs = Prefs(requireContext())
+        appContext = requireContext().applicationContext
         store = ListsStore(requireContext())
+        animateCards = true
         adapter = ListsAdapter(this)
         binding.rvLists.layoutManager = LinearLayoutManager(requireContext())
         binding.rvLists.adapter = adapter
@@ -221,7 +226,7 @@ class ListsFragment : BaseFragment(), OverviewHost {
                         created = result.list?.id
                         result.state
                     }
-                    if (created != null) ListsSync.requestSoon(requireContext())
+                    if (created != null) ListsSync.requestSoon(appContext)
                 }
                 val listId = created
                 if (listId == null) {
@@ -234,18 +239,27 @@ class ListsFragment : BaseFragment(), OverviewHost {
     }
 
     private fun deleteList(list: TodoList) {
-        val snapshot = state
         Haptics.perform(binding.root, Haptics.Kind.REJECT)
+        var removed: TodoList? = null
+        var removedItems: List<TodoItem> = emptyList()
         viewLifecycleOwner.lifecycleScope.launch {
             withContext(Dispatchers.IO) {
-                store.update { Lists.deleteList(it, list.id, System.currentTimeMillis()) }
-                ListsSync.requestSoon(requireContext())
+                store.update { current ->
+                    removed = current.lists.firstOrNull { it.id == list.id }
+                    removedItems = current.items.filter { it.listId == list.id }
+                    Lists.deleteList(current, list.id, System.currentTimeMillis())
+                }
+                ListsSync.requestSoon(appContext)
             }
             reload()
+            val restore = removed ?: return@launch
+            val items = removedItems
             UndoMessage.show(activity, getString(R.string.lists_undo_list_deleted)) {
-                viewLifecycleOwner.lifecycleScope.launch {
-                    withContext(Dispatchers.IO) { store.update { snapshot } }
-                    reload()
+                AppScope.scope.launch {
+                    store.update { current -> Lists.restoreList(current, restore, items, System.currentTimeMillis()) }
+                    withContext(Dispatchers.Main) {
+                        if (_binding != null) reload()
+                    }
                 }
             }
         }
@@ -256,7 +270,7 @@ class ListsFragment : BaseFragment(), OverviewHost {
         viewLifecycleOwner.lifecycleScope.launch {
             withContext(Dispatchers.IO) {
                 store.update(block)
-                ListsSync.requestSoon(requireContext())
+                ListsSync.requestSoon(appContext)
             }
             reload()
         }

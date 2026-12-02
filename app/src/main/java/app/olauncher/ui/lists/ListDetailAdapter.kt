@@ -45,6 +45,15 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
     var listTitle: String = ""
     var listMeta: String = ""
 
+    /** Item ids whose open tick is drawn struck through but not written yet. */
+    var pendingDoneIds: Set<String> = emptySet()
+
+    /** Re-binds [itemId] so it reflects [pendingDoneIds] without touching the list. */
+    fun refreshPendingDone(itemId: String) {
+        val position = currentList.indexOfFirst { it is ListRows.Row.Item && it.item.id == itemId }
+        if (position >= 0) notifyItemChanged(position)
+    }
+
     override fun getItemViewType(position: Int): Int = when (val row = getItem(position)) {
         is ListRows.Row.Header -> VIEW_HEADER
         is ListRows.Row.Empty -> VIEW_EMPTY
@@ -67,7 +76,7 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
             is ListRows.Row.Header -> (holder as HeaderHolder).bind(listTitle, listMeta)
             is ListRows.Row.Empty -> (holder as EmptyHolder).bind(row.kind)
             is ListRows.Row.DoneHeader -> (holder as DoneHeaderHolder).bind(row)
-            is ListRows.Row.Item -> (holder as ItemHolder).bind(row, position)
+            is ListRows.Row.Item -> (holder as ItemHolder).bind(row, row.item.id in pendingDoneIds)
         }
     }
 
@@ -143,26 +152,27 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
             binding.itemRow.hapticLongClick { host.onItemClick(boundItem ?: return@hapticLongClick) }
         }
 
-        fun bind(row: ListRows.Row.Item, position: Int) {
+        fun bind(row: ListRows.Row.Item, pendingDone: Boolean) {
             val context = binding.root.context
             val item = row.item
+            val done = item.done || pendingDone
             boundItem = item
             binding.tvItemTitle.text = item.title
             binding.tvItemNote.text = item.note
             binding.tvItemNote.visibility = if (item.note.isBlank()) View.GONE else View.VISIBLE
-            binding.cbDone.isChecked = item.done
+            binding.cbDone.isChecked = done
             binding.cbDone.contentDescription = context.getString(R.string.lists_item_check_cd, item.title)
             binding.cbDone.setOnClickListener { host.onCheckClick(item) }
-            binding.tvItemTitle.paintFlags = if (item.done) {
+            binding.tvItemTitle.paintFlags = if (done) {
                 binding.tvItemTitle.paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
             } else {
                 binding.tvItemTitle.paintFlags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
             }
-            binding.textCol.alpha = if (item.done) DONE_ALPHA else 1f
+            binding.textCol.alpha = if (done) DONE_ALPHA else 1f
             if (!SystemMotion.isAnimationsEnabled(context)) binding.cbDone.jumpDrawablesToCurrentState()
             binding.ivUnsynced.visibility = if (row.unsynced) View.VISIBLE else View.GONE
             bindDue(row)
-            bindAccessibility(row)
+            bindAccessibility(row, done)
         }
 
         private fun bindDue(row: ListRows.Row.Item) {
@@ -205,7 +215,7 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
             )
         }
 
-        private fun bindAccessibility(row: ListRows.Row.Item) {
+        private fun bindAccessibility(row: ListRows.Row.Item, done: Boolean) {
             val context = binding.root.context
             val item = row.item
             val parts = ArrayList<String>()
@@ -226,7 +236,7 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
             if (row.unsynced) parts.add(context.getString(R.string.lists_item_cd_unsynced))
             binding.itemRow.contentDescription = parts.joinToString(", ")
             val label = context.getString(
-                if (item.done) R.string.lists_item_mark_open else R.string.lists_item_mark_done,
+                if (done) R.string.lists_item_mark_open else R.string.lists_item_mark_done,
             )
             ViewCompat.replaceAccessibilityAction(
                 binding.itemRow,
