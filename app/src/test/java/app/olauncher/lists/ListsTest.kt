@@ -410,6 +410,60 @@ class ListsTest {
     }
 
     @Test
+    fun `restoreList re-adds a removed local list and its removed items`() {
+        val itemA = localItem("i-a", localList.id, "a")
+        val itemB = localItem("i-b", localList.id, "b")
+        val before = baseState(items = listOf(itemA, itemB))
+        val afterDelete = Lists.deleteList(before, localList.id, 5L)
+        assertNull(afterDelete.lists.firstOrNull { it.id == localList.id })
+        val restored = Lists.restoreList(afterDelete, localList, listOf(itemA, itemB), 10L)
+        assertEquals(localList.id, restored.lists.first { it.id == localList.id }.id)
+        assertEquals(setOf("i-a", "i-b"), restored.items.map { it.id }.toSet())
+        assertEquals(1_250L, restored.items.first { it.id == "i-a" }.updated)
+    }
+
+    @Test
+    fun `restoreList un-tombstones a synced list and its items keeping server identity`() {
+        val item = syncedItem("i-s", shopping.id, "s")
+        val before = baseState(items = listOf(item))
+        val afterDelete = Lists.deleteList(before, shopping.id, 5L)
+        assertTrue(afterDelete.lists.first { it.id == shopping.id }.deleted)
+        assertTrue(afterDelete.items.single().deleted)
+        val restored = Lists.restoreList(afterDelete, shopping, listOf(item), 50L)
+        val list = restored.lists.first { it.id == shopping.id }
+        assertFalse(list.deleted)
+        assertEquals(shopping.serverId, list.serverId)
+        assertTrue(list.dirty)
+        val restoredItem = restored.items.single()
+        assertFalse(restoredItem.deleted)
+        assertEquals(item.serverId, restoredItem.serverId)
+        assertEquals(item.serverUpdated, restoredItem.serverUpdated)
+        assertEquals(50L, restoredItem.updated)
+    }
+
+    @Test
+    fun `restoreList does not resurrect a stale list server id`() {
+        val snapshotList = shopping.copy(serverId = 42L, deleted = false)
+        val currentList = shopping.copy(serverId = 99L, deleted = true)
+        val state = baseState(lists = listOf(inbox, currentList))
+        val restored = Lists.restoreList(state, snapshotList, emptyList(), 7L)
+        assertEquals(99L, restored.lists.first { it.id == shopping.id }.serverId)
+    }
+
+    @Test
+    fun `restoreList leaves newer edits on other entities alone`() {
+        val deleted = localItem("i-del", localList.id, "d")
+        val kept = localItem("i-keep", shopping.id, "old")
+        val afterDelete = Lists.deleteList(baseState(items = listOf(deleted, kept)), localList.id, 5L)
+        // A newer edit lands after the delete and must survive the restore.
+        val newer = Lists.edit(afterDelete, "i-keep", "new", "note", null, 20L)
+        val restored = Lists.restoreList(newer, localList, listOf(deleted), 30L)
+        val current = restored.items.first { it.id == "i-keep" }
+        assertEquals("new", current.title)
+        assertEquals("note", current.note)
+    }
+
+    @Test
     fun `clearDone deletes only the done items of that list`() {
         val state = baseState(
             items = listOf(

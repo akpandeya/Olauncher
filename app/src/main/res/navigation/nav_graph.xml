@@ -141,6 +141,55 @@
             app:exitAnim="@animator/fade_exit"
             app:popEnterAnim="@animator/fade_enter"
             app:popExitAnim="@animator/fade_exit" />
+        <action
+            android:id="@+id/action_todayFragment_to_listsFragment"
+            app:destination="@id/listsFragment"
+            app:enterAnim="@animator/fade_enter"
+            app:exitAnim="@animator/fade_exit"
+            app:popEnterAnim="@animator/fade_enter"
+            app:popExitAnim="@animator/fade_exit" />
+    </fragment>
+
+    <!-- Lists (replaces Notes): the overview of every list. The optional listId
+         opens that list's detail directly (used by the `:l` drawer command). -->
+    <fragment
+        android:id="@+id/listsFragment"
+        android:name="app.olauncher.ui.lists.ListsFragment"
+        android:label="ListsFragment"
+        tools:layout="@layout/fragment_lists">
+        <argument
+            android:name="listId"
+            app:argType="string"
+            app:nullable="true"
+            android:defaultValue="@null" />
+        <action
+            android:id="@+id/action_listsFragment_to_listDetailFragment"
+            app:destination="@id/listDetailFragment"
+            app:enterAnim="@animator/fade_enter"
+            app:exitAnim="@animator/fade_exit"
+            app:popEnterAnim="@animator/fade_enter"
+            app:popExitAnim="@animator/fade_exit" />
+        <action
+            android:id="@+id/action_listsFragment_to_notesFragment"
+            app:destination="@id/notesFragment"
+            app:enterAnim="@animator/fade_enter"
+            app:exitAnim="@animator/fade_exit"
+            app:popEnterAnim="@animator/fade_enter"
+            app:popExitAnim="@animator/fade_exit" />
+    </fragment>
+
+    <fragment
+        android:id="@+id/listDetailFragment"
+        android:name="app.olauncher.ui.lists.ListDetailFragment"
+        android:label="ListDetailFragment"
+        tools:layout="@layout/fragment_list_detail">
+        <argument
+            android:name="listId"
+            app:argType="string" />
+        <argument
+            android:name="focus"
+            app:argType="boolean"
+            android:defaultValue="false" />
     </fragment>
 
     <fragment
@@ -227,6 +276,13 @@
     <action
         android:id="@+id/action_global_settingsFragment"
         app:destination="@id/settingsFragment"
+        app:enterAnim="@animator/fade_enter"
+        app:exitAnim="@animator/fade_exit"
+        app:popEnterAnim="@animator/fade_enter"
+        app:popExitAnim="@animator/fade_exit" />
+    <action
+        android:id="@+id/action_global_listsFragment"
+        app:destination="@id/listsFragment"
         app:enterAnim="@animator/fade_enter"
         app:exitAnim="@animator/fade_exit"
         app:popEnterAnim="@animator/fade_enter"

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:inset="@dimen/list_check_inset">
+    <shape android:shape="oval">
+        <stroke android:width="@dimen/strokeThin" android:color="?attr/primaryColorTrans50" />
+        <size android:width="22dp" android:height="22dp" />
+    </shape>
+</inset>

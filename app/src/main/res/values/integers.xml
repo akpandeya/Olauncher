@@ -4,4 +4,7 @@
     <integer name="dialog_anim_duration">250</integer>
     <!-- App long-press popup card fade in/out -->
     <integer name="popup_card_anim_duration">120</integer>
+    <!-- Lists: check fill cross-fade and the pause before a ticked item moves to Done -->
+    <integer name="list_check_fade_ms">120</integer>
+    <integer name="list_settle_delay_ms">450</integer>
 </resources>

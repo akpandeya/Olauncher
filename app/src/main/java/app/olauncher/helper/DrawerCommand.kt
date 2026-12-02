@@ -10,6 +10,8 @@ sealed class DrawerCommand {
     data class Alarm(val args: String) : DrawerCommand()
     data class Event(val args: String) : DrawerCommand()
     data class Note(val args: String) : DrawerCommand()
+    /** `:l [name]`: open the list named [name], or the overview when blank. */
+    data class OpenList(val name: String) : DrawerCommand()
     /** `:p focus`: switch profile; [args] is the profile name typed so far. */
     data class Profile(val args: String) : DrawerCommand()
     /** `:` alone or an unknown `:xyz`: show [commands], the commands that are enabled. */
@@ -23,6 +25,8 @@ sealed class DrawerCommand {
     companion object {
         private const val MAX_ITEM_CHARS = 40
         private const val MAX_ITEM_WORDS = 4
+        /** `:s` and `:sw` never queue more than this many items in one go. */
+        const val MAX_ITEMS = 50
         private const val PUNCTUATION = ".,;:!?\"'„“”‚‘()[]«»"
         private val PUNCTUATION_SET = PUNCTUATION.toSet()
         private val SPLIT_REGEX = Regex("""[,;\r\n]""")
@@ -33,6 +37,7 @@ sealed class DrawerCommand {
             CommandInfo("a"),
             CommandInfo("e"),
             CommandInfo("n"),
+            CommandInfo("l"),
             CommandInfo("p"),
             CommandInfo("s"),
             CommandInfo("sw", germanOnly = true),
@@ -64,6 +69,7 @@ sealed class DrawerCommand {
                 "a" -> Alarm(args.trim())
                 "e" -> Event(args.trim())
                 "n" -> Note(args.trim())
+                "l" -> OpenList(args.trim())
                 "p" -> Profile(args.trim())
                 else -> Help(available(germanEnabled))
             }
@@ -78,6 +84,7 @@ sealed class DrawerCommand {
                 if (item.isEmpty() || item.length > MAX_ITEM_CHARS) continue
                 if (item.split(WHITESPACE_REGEX).size > MAX_ITEM_WORDS) continue
                 if (seen.add(item.lowercase())) result.add(item)
+                if (result.size >= MAX_ITEMS) break
             }
             return result
         }

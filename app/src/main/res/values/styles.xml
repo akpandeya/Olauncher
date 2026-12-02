@@ -212,6 +212,41 @@
         <item name="android:shadowRadius">0</item>
     </style>
 
+    <!-- Lists: item title, note, count, and text actions -->
+    <style name="ListItemTitle" parent="TodayCardBody">
+        <item name="android:shadowRadius">0</item>
+    </style>
+
+    <style name="ListItemNote" parent="TodayCardBodyLight">
+        <item name="android:textSize">@dimen/text_caption</item>
+        <item name="android:shadowRadius">0</item>
+    </style>
+
+    <style name="ListCount" parent="TodayCardBodyLight">
+        <item name="android:fontFamily">?attr/labelFontFamily</item>
+        <item name="android:fontFeatureSettings">tnum</item>
+        <item name="android:shadowRadius">0</item>
+    </style>
+
+    <style name="ListTextAction" parent="TodayCardBody">
+        <item name="android:background">?attr/selectableItemBackground</item>
+        <item name="android:gravity">center</item>
+        <item name="android:minHeight">@dimen/today_touch_min_height</item>
+        <item name="android:paddingHorizontal">@dimen/today_button_padding_horizontal</item>
+        <item name="android:focusable">true</item>
+        <item name="android:clickable">true</item>
+        <item name="android:shadowRadius">0</item>
+    </style>
+
+    <style name="ListTextAction.Danger">
+        <item name="android:textColor">?attr/dangerColor</item>
+    </style>
+
+    <style name="ListTextAction.Accent">
+        <item name="android:textColor">?attr/accent</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
     <!-- Popup menu anchored to a settings row -->
     <style name="OlPopupMenu" parent="Widget.AppCompat.PopupMenu">
         <item name="android:popupBackground">@drawable/rounded_primary_gradient</item>

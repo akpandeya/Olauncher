@@ -284,9 +284,10 @@ object Lists {
     /**
      * Adds several items at once. Blank titles are skipped, as are titles that
      * equal (case-insensitively) an OPEN item — not done, not deleted — of the
-     * same list, including duplicates earlier in the batch.
+     * same list, including duplicates earlier in the batch. [dueDay] is applied
+     * to every added item (used by the `:s`/`:n` capture).
      */
-    fun addMany(state: ListsState, listId: String, titles: List<String>, now: Long): Added {
+    fun addMany(state: ListsState, listId: String, titles: List<String>, now: Long, dueDay: Long? = null): Added {
         val list = state.lists.firstOrNull { it.id == listId }
         if (list == null || list.deleted) return Added(state, 0)
         val openTitles = state.items
@@ -298,7 +299,7 @@ object Lists {
             val cleaned = cleanTitle(raw)
             if (cleaned.isEmpty()) continue
             if (!openTitles.add(cleaned.lowercase())) continue
-            updated = addItem(updated, listId, raw, now)
+            updated = addItem(updated, listId, raw, now, dueDay)
             added++
         }
         return Added(updated, added)
@@ -512,6 +513,33 @@ object Lists {
         }
     }
 
+    /**
+     * Puts a deleted list and its items back onto [state] by id, without
+     * touching anything else. A list that still exists keeps the server
+     * identity it has now ([TodoList.serverId]) and is marked dirty when its
+     * restored content differs from the current one; a list the current state
+     * no longer has is re-added from [list]. Every item goes through
+     * [restoreItem], so items are re-added or un-tombstoned and synced items
+     * keep their current server identity instead of a stale one from [items].
+     */
+    fun restoreList(state: ListsState, list: TodoList, items: List<TodoItem>, now: Long): ListsState {
+        val index = state.lists.indexOfFirst { it.id == list.id }
+        var updated = if (index < 0) {
+            state.copy(lists = state.lists + list)
+        } else {
+            val current = state.lists[index]
+            val restored = list.copy(
+                serverId = current.serverId,
+                dirty = current.dirty || list != current,
+            )
+            state.copy(lists = state.lists.toMutableList().also { it[index] = restored })
+        }
+        for (item in items) {
+            updated = restoreItem(updated, item, now)
+        }
+        return updated
+    }
+
     /** The first non-deleted list titled [title] (case-insensitive), or null. */
     fun findListByTitle(state: ListsState, title: String): TodoList? {
         val cleaned = title.trim()
@@ -564,6 +592,16 @@ object Lists {
     /** How many not-deleted items of the list are still open. */
     fun openCount(state: ListsState, listId: String): Int {
         return state.items.count { it.listId == listId && !it.deleted && !it.done }
+    }
+
+    /**
+     * Local changes the server has not accepted yet: dirty or tombstoned lists,
+     * and items with unsynced fields or a pending tombstone. Used for the
+     * "N changes waiting" sync line.
+     */
+    fun pendingChanges(state: ListsState): Int {
+        return state.lists.count { it.dirty || it.deleted } +
+            state.items.count { it.dirtyFields.isNotEmpty() || it.deleted }
     }
 
     /** Never-synced items keep the full dirty set; synced items add just [field]. */

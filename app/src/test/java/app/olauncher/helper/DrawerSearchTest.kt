@@ -68,12 +68,12 @@ class DrawerSearchTest {
     @Test
     fun `colon alone shows only enabled command rows that fill the query`() {
         val off = DrawerSearch.run(input(":", german = false)).items.filterIsInstance<AppModel.Result>()
-        assertEquals(listOf("help t", "help a", "help e", "help n", "help p", "help s"), off.map { it.text })
+        assertEquals(listOf("help t", "help a", "help e", "help n", "help l", "help p", "help s"), off.map { it.text })
         assertEquals(AppModel.Result.Action.FillQuery(":t "), off[0].action)
         val on = DrawerSearch.run(input(":", german = true)).items.filterIsInstance<AppModel.Result>()
-        assertEquals(listOf("help t", "help a", "help e", "help n", "help p", "help s", "help sw", "help w"), on.map { it.text })
-        assertEquals(AppModel.Result.Action.FillQuery(":s "), on[5].action)
-        assertEquals(AppModel.Result.Action.FillQuery(":sw "), on[6].action)
+        assertEquals(listOf("help t", "help a", "help e", "help n", "help l", "help p", "help s", "help sw", "help w"), on.map { it.text })
+        assertEquals(AppModel.Result.Action.FillQuery(":s "), on[6].action)
+        assertEquals(AppModel.Result.Action.FillQuery(":sw "), on[7].action)
     }
 
     @Test
@@ -219,6 +219,12 @@ class DrawerSearchTest {
         assertEquals(AppModel.Result.Action.AddShopping(listOf("milk", "eggs")), rows.single().action)
         assertTrue(commandRows(":s").isEmpty())
         assertTrue(commandRows(":s , ").isEmpty())
+    }
+
+    @Test
+    fun `list command shows an open row`() {
+        assertEquals(AppModel.Result.Action.OpenList("Groceries"), commandRows(":l Groceries").single().action)
+        assertEquals(AppModel.Result.Action.OpenList(""), commandRows(":l").single().action)
     }
 
     @Test

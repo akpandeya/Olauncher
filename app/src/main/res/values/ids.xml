@@ -300,4 +300,6 @@
     <item name="windDownGreyTitle" type="id" />
     <item name="windDownLayout" type="id" />
     <item name="windDownTitle" type="id" />
+    <!-- Lists: custom accessibility action on an item row (mark done / not done). -->
+    <item name="lists_action_mark_done" type="id" />
 </resources>

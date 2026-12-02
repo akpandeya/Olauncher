@@ -1,0 +1,401 @@
+package app.olauncher.ui.lists
+
+import android.content.Context
+import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.inputmethod.EditorInfo
+import androidx.core.view.doOnLayout
+import androidx.core.view.updatePadding
+import androidx.lifecycle.lifecycleScope
+import androidx.navigation.fragment.findNavController
+import androidx.recyclerview.widget.DefaultItemAnimator
+import androidx.recyclerview.widget.LinearLayoutManager
+import app.olauncher.R
+import app.olauncher.databinding.FragmentListDetailBinding
+import app.olauncher.helper.AppScope
+import app.olauncher.helper.Haptics
+import app.olauncher.helper.MotionPolicy
+import app.olauncher.helper.SystemMotion
+import app.olauncher.helper.UndoMessage
+import app.olauncher.helper.showKeyboard
+import app.olauncher.helper.showPopupMenu
+import app.olauncher.lists.ListRows
+import app.olauncher.lists.Lists
+import app.olauncher.lists.ListsState
+import app.olauncher.lists.ListsStore
+import app.olauncher.lists.ListsSync
+import app.olauncher.lists.TodoItem
+import app.olauncher.lists.TodoList
+import app.olauncher.ui.BaseFragment
+import app.olauncher.ui.today.ImeInset
+import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** One list: its header, open items, Done section and the quick-add composer. */
+class ListDetailFragment : BaseFragment(), DetailHost {
+
+    private var _binding: FragmentListDetailBinding? = null
+    private val binding get() = _binding!!
+
+    private lateinit var store: ListsStore
+    private lateinit var adapter: ListDetailAdapter
+    private lateinit var appContext: Context
+    private var state: ListsState = ListsState()
+    private var listId: String? = null
+    private var focusRequested = false
+    private var focusedComposer = false
+
+    /** Item ids shown done but not written yet; a second tap inside the window cancels. */
+    private val pendingTicks = LinkedHashSet<String>()
+    private val tickJobs = HashMap<String, Job>()
+
+    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
+        _binding = FragmentListDetailBinding.inflate(inflater, container, false)
+        return binding.root
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        val id = arguments?.getString(ListsFragment.ARG_LIST_ID)
+        if (id == null) {
+            findNavController().popBackStack()
+            return
+        }
+        listId = id
+        focusRequested = arguments?.getBoolean(ARG_FOCUS) == true
+        appContext = requireContext().applicationContext
+        store = ListsStore(requireContext())
+        adapter = ListDetailAdapter(this)
+        binding.rvItems.layoutManager = LinearLayoutManager(requireContext())
+        binding.rvItems.adapter = adapter
+        binding.rvItems.addItemDecoration(ListDividerDecoration(requireContext(), adapter))
+        val animators = SystemMotion.isAnimationsEnabled(requireContext())
+        binding.rvItems.itemAnimator = if (animators) {
+            DefaultItemAnimator().apply {
+                addDuration = MotionPolicy.TODAY_DURATION_MS
+                removeDuration = MotionPolicy.TODAY_DURATION_MS
+                moveDuration = MotionPolicy.TODAY_DURATION_MS
+                supportsChangeAnimations = false
+            }
+        } else {
+            null
+        }
+        binding.etQuickAdd.setText(drafts[id] ?: "")
+        binding.etQuickAdd.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                setQuickAddEnabled(!s.isNullOrBlank())
+            }
+        })
+        setQuickAddEnabled(!binding.etQuickAdd.text.isNullOrBlank())
+        binding.btnQuickAdd.setOnClickListener { addFromComposer() }
+        binding.etQuickAdd.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId != EditorInfo.IME_ACTION_DONE) return@setOnEditorActionListener false
+            addFromComposer()
+            true
+        }
+        binding.root.setOnApplyWindowInsetsListener { _, insets ->
+            val imeVisible = insets.isVisible(WindowInsets.Type.ime())
+            val imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
+            val navBottom = insets.getInsets(WindowInsets.Type.navigationBars()).bottom
+            val density = resources.displayMetrics.density
+            binding.composer.updatePadding(
+                bottom = ImeInset.pinnedBottomPadding(imeVisible, imeBottom, navBottom + (16 * density).toInt()),
+            )
+            syncItemsBottomPadding()
+            insets
+        }
+        binding.root.requestApplyInsets()
+        syncItemsBottomPadding()
+    }
+
+    /** Keeps the last item clear of the composer, whose height changes with the keyboard. */
+    private fun syncItemsBottomPadding() {
+        binding.composer.doOnLayout {
+            val b = _binding ?: return@doOnLayout
+            b.rvItems.updatePadding(bottom = b.composer.height + (24 * resources.displayMetrics.density).toInt())
+        }
+    }
+
+    private fun setQuickAddEnabled(enabled: Boolean) {
+        val b = _binding ?: return
+        b.btnQuickAdd.isEnabled = enabled
+        b.btnQuickAdd.alpha = if (enabled) 1f else QUICK_ADD_DISABLED_ALPHA
+    }
+
+    private fun settleDelayMs(): Long = resources.getInteger(R.integer.list_settle_delay_ms).toLong()
+
+    override fun onResume() {
+        super.onResume()
+        if (listId == null) return
+        reload()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        listId?.let { drafts[it] = _binding?.etQuickAdd?.text?.toString().orEmpty() }
+        flushPendingTicks()
+    }
+
+    private fun reload(scrollToLastOpen: Boolean = false) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            val loaded = withContext(Dispatchers.IO) { store.update { Lists.seedIfEmpty(it) } }
+            if (_binding == null) return@launch
+            state = loaded
+            render(scrollToLastOpen)
+        }
+    }
+
+    private fun render(scrollToLastOpen: Boolean = false) {
+        val listId = listId ?: return
+        val list = state.lists.firstOrNull { it.id == listId && !it.deleted }
+        if (list == null) {
+            findNavController().popBackStack()
+            return
+        }
+        val today = LocalDate.now().toEpochDay()
+        val rows = ListRows.build(state, listId, today, expanded.contains(listId))
+        adapter.listTitle = list.title
+        adapter.listMeta = metaFor(list)
+        adapter.pendingDoneIds = pendingTicks.toSet()
+        adapter.submitList(rows) {
+            val b = _binding ?: return@submitList
+            if (scrollToLastOpen) {
+                val index = rows.indexOfLast { it is ListRows.Row.Item && !it.item.done }
+                if (index >= 0) b.rvItems.smoothScrollToPosition(index)
+            }
+            maybeFocusComposer(rows)
+        }
+    }
+
+    private fun metaFor(list: TodoList): String {
+        val open = Lists.openCount(state, list.id)
+        val openText = resources.getQuantityString(R.plurals.lists_open_count, open, open)
+        return if (list.ownerName.isBlank()) openText
+        else "$openText · " + getString(R.string.lists_from_owner, list.ownerName)
+    }
+
+    private fun maybeFocusComposer(rows: List<ListRows.Row>) {
+        if (!focusRequested || focusedComposer) return
+        if (rows.any { it is ListRows.Row.Item }) return
+        focusedComposer = true
+        binding.etQuickAdd.post { binding.etQuickAdd.showKeyboard() }
+    }
+
+    private fun addFromComposer() {
+        val listId = listId ?: return
+        val titles = binding.etQuickAdd.text?.toString().orEmpty()
+            .split('\n')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (titles.isEmpty()) return
+        Haptics.tick(binding.etQuickAdd)
+        binding.etQuickAdd.setText("")
+        binding.etQuickAdd.requestFocus()
+        viewLifecycleOwner.lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                store.update { Lists.addMany(it, listId, titles, System.currentTimeMillis()).state }
+                ListsSync.requestSoon(appContext)
+            }
+            reload(scrollToLastOpen = true)
+        }
+    }
+
+    override fun onBackClick() {
+        findNavController().popBackStack()
+    }
+
+    override fun onOverflowClick(anchor: View) {
+        val list = state.lists.firstOrNull { it.id == listId } ?: return
+        anchor.showPopupMenu(
+            R.menu.list_detail,
+            configure = { menu ->
+                menu.findItem(R.id.menu_clear_done).isVisible = Lists.visibleItems(state, list.id).any { it.done }
+                menu.findItem(R.id.menu_delete_list).isVisible = !list.isInbox
+            },
+        ) { item ->
+            when (item.itemId) {
+                R.id.menu_rename_list -> showListNameDialog(requireContext(), layoutInflater, R.string.lists_rename, list.title) { name ->
+                    mutate { Lists.renameList(it, list.id, name) }
+                }
+                R.id.menu_clear_done -> clearDone(list.id, anchor)
+                R.id.menu_delete_list -> deleteList(list)
+            }
+        }
+    }
+
+    override fun onItemClick(item: TodoItem) {
+        Haptics.tick(binding.root)
+        ListItemSheet.show(
+            requireContext(),
+            item,
+            state.lists.filter { !it.deleted },
+            viewLifecycleOwner.lifecycleScope,
+        ) { if (_binding != null) reload() }
+    }
+
+    override fun onCheckClick(item: TodoItem) {
+        if (item.done) {
+            // Done -> open is written at once.
+            Haptics.tick(binding.root)
+            mutate { Lists.toggleDone(it, item.id, System.currentTimeMillis()) }
+            return
+        }
+        if (pendingTicks.remove(item.id)) {
+            // A second tap inside the settle window cancels the tick.
+            tickJobs.remove(item.id)?.cancel()
+            Haptics.tick(binding.root)
+            renderPending(item.id)
+            return
+        }
+        Haptics.confirm(binding.root)
+        pendingTicks.add(item.id)
+        renderPending(item.id)
+        tickJobs[item.id] = viewLifecycleOwner.lifecycleScope.launch {
+            delay(settleDelayMs())
+            if (!pendingTicks.remove(item.id)) return@launch
+            tickJobs.remove(item.id)
+            adapter.pendingDoneIds = pendingTicks.toSet()
+            withContext(Dispatchers.IO) {
+                store.update { Lists.toggleDone(it, item.id, System.currentTimeMillis()) }
+                ListsSync.requestSoon(appContext)
+            }
+            reload()
+        }
+    }
+
+    private fun renderPending(itemId: String) {
+        adapter.pendingDoneIds = pendingTicks.toSet()
+        adapter.refreshPendingDone(itemId)
+    }
+
+    /** Writes every tick still settling, so leaving the screen does not drop one. */
+    private fun flushPendingTicks() {
+        if (pendingTicks.isEmpty()) return
+        val ids = pendingTicks.toList()
+        pendingTicks.clear()
+        tickJobs.values.forEach { it.cancel() }
+        tickJobs.clear()
+        AppScope.scope.launch {
+            store.update { current ->
+                var updated = current
+                val now = System.currentTimeMillis()
+                for (id in ids) updated = Lists.toggleDone(updated, id, now)
+                updated
+            }
+            ListsSync.requestSoon(appContext)
+            withContext(Dispatchers.Main) {
+                if (_binding != null) reload()
+            }
+        }
+    }
+
+    override fun onDoneToggle() {
+        val listId = listId ?: return
+        Haptics.tick(binding.root)
+        if (!expanded.add(listId)) expanded.remove(listId)
+        render()
+    }
+
+    override fun onClearDone(anchor: View) {
+        val listId = listId ?: return
+        clearDone(listId, anchor)
+    }
+
+    private fun clearDone(listId: String, anchor: View) {
+        Haptics.perform(anchor, Haptics.Kind.REJECT)
+        var cleared: List<TodoItem> = emptyList()
+        viewLifecycleOwner.lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                store.update { current ->
+                    cleared = current.items.filter { it.listId == listId && it.done && !it.deleted }
+                    Lists.clearDone(current, listId, System.currentTimeMillis())
+                }
+                ListsSync.requestSoon(appContext)
+            }
+            reload()
+            val count = cleared.size
+            UndoMessage.show(
+                activity,
+                resources.getQuantityString(R.plurals.lists_undo_cleared, count, count),
+            ) {
+                val restore = cleared
+                AppScope.scope.launch {
+                    store.update { current ->
+                        var updated = current
+                        val now = System.currentTimeMillis()
+                        for (item in restore) updated = Lists.restoreItem(updated, item, now)
+                        updated
+                    }
+                    withContext(Dispatchers.Main) {
+                        if (_binding != null) reload()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun deleteList(list: TodoList) {
+        Haptics.perform(binding.root, Haptics.Kind.REJECT)
+        var removed: TodoList? = null
+        var removedItems: List<TodoItem> = emptyList()
+        viewLifecycleOwner.lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                store.update { current ->
+                    removed = current.lists.firstOrNull { it.id == list.id }
+                    removedItems = current.items.filter { it.listId == list.id }
+                    Lists.deleteList(current, list.id, System.currentTimeMillis())
+                }
+                ListsSync.requestSoon(appContext)
+            }
+            findNavController().popBackStack()
+            val restore = removed ?: return@launch
+            val items = removedItems
+            UndoMessage.show(activity, getString(R.string.lists_undo_list_deleted)) {
+                AppScope.scope.launch {
+                    store.update { current -> Lists.restoreList(current, restore, items, System.currentTimeMillis()) }
+                    withContext(Dispatchers.Main) { ListsFragment.refreshHook?.invoke() }
+                }
+            }
+        }
+    }
+
+    private fun mutate(block: (ListsState) -> ListsState) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                store.update(block)
+                ListsSync.requestSoon(appContext)
+            }
+            reload()
+        }
+    }
+
+    override fun onDestroyView() {
+        super.onDestroyView()
+        _binding = null
+    }
+
+    companion object {
+        /** Navigation argument: focus the composer when the list opens (a new list). */
+        const val ARG_FOCUS = "focus"
+
+        /** Quick-add button alpha while the composer is blank. */
+        private const val QUICK_ADD_DISABLED_ALPHA = 0.4f
+
+        /** Done-section expansion, remembered per list for the session. */
+        private val expanded = HashSet<String>()
+
+        /** Per-list composer draft, remembered for the session. */
+        private val drafts = HashMap<String, String>()
+    }
+}
