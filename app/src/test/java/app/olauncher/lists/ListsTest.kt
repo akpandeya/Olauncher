@@ -1,0 +1,518 @@
+package app.olauncher.lists
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ListsTest {
+
+    private val inbox = TodoList(
+        id = "l-inbox-1",
+        serverId = 41L,
+        title = "Inbox",
+        position = 0,
+        isInbox = true,
+    )
+    private val shopping = TodoList(
+        id = "l-shopping-1",
+        serverId = 42L,
+        title = "Shopping",
+        position = 1,
+        hexColor = "#7fe1c4",
+    )
+    private val localList = TodoList(id = "l-local-1", title = "Errands", position = 2)
+
+    private fun syncedItem(
+        id: String,
+        listId: String,
+        title: String,
+        dirty: Set<ItemField> = emptySet(),
+    ) = TodoItem(
+        id = id,
+        listId = listId,
+        serverId = 700L + title.length,
+        title = title,
+        created = 1_000L,
+        updated = 1_100L,
+        dirtyFields = dirty,
+        serverUpdated = "2026-01-02T03:04:05Z",
+    )
+
+    private fun localItem(id: String, listId: String, title: String) = TodoItem(
+        id = id,
+        listId = listId,
+        title = title,
+        created = 1_200L,
+        updated = 1_250L,
+    )
+
+    private fun baseState(
+        lists: List<TodoList> = listOf(inbox, shopping, localList),
+        items: List<TodoItem> = emptyList(),
+    ) = ListsState(
+        version = 3,
+        serverKey = "https://lists.example.org",
+        lists = lists,
+        items = items,
+        lastSyncOk = 9_000L,
+        failed = listOf("i-a", "i-b"),
+    )
+
+    // ---------------------------------------------------------------- codec
+
+    @Test
+    fun `codec round trips every field`() {
+        val state = ListsState(
+            version = 4,
+            serverKey = "https://vk.example.org/",
+            lists = listOf(
+                TodoList(
+                    id = "l-aaa",
+                    serverId = 17L,
+                    title = "Work",
+                    position = 5,
+                    isInbox = false,
+                    hexColor = "#a1b2c3",
+                    ownerName = "dipu",
+                    deleted = true,
+                    dirty = true,
+                ),
+                TodoList(id = "l-bbb", title = "Inbox", position = 0, isInbox = true),
+            ),
+            items = listOf(
+                TodoItem(
+                    id = "i-aaa",
+                    listId = "l-aaa",
+                    serverId = 91L,
+                    title = "  spaced   title ",
+                    note = "line one\nline two",
+                    done = true,
+                    doneAt = 777L,
+                    dueDay = 20_600L,
+                    created = 111L,
+                    updated = 222L,
+                    dirtyFields = setOf(ItemField.NOTE, ItemField.DUE),
+                    deleted = true,
+                    createAttempted = true,
+                    serverUpdated = "w-3",
+                ),
+                TodoItem(id = "i-bbb", listId = "l-bbb", title = "open", created = 5L, updated = 6L),
+            ),
+            lastSyncOk = 654_321L,
+            failed = listOf("i-x", "i-y"),
+        )
+        assertEquals(state, ListsCodec.decode(ListsCodec.encode(state)))
+    }
+
+    @Test
+    fun `corrupt top-level json decodes to an empty state`() {
+        assertEquals(ListsState(), ListsCodec.decode("{not json at all"))
+        assertEquals(ListsState(), ListsCodec.decode("[\"an array not an object\"]"))
+        assertEquals(ListsState(), ListsCodec.decode(""))
+        assertEquals(ListsState(), ListsCodec.decode("   "))
+    }
+
+    @Test
+    fun `a single bad entry is skipped and unknown fields ignored`() {
+        val json = """
+            {
+              "version": 2,
+              "serverKey": "k",
+              "nonsense": {"x": 1},
+              "lists": [
+                {"id": "l-1", "title": "Good", "position": 0, "futureField": true},
+                {"title": "no id"},
+                {"id": "l-2", "title": "Also good", "position": 1}
+              ],
+              "items": [
+                {"id": "i-1", "listId": "l-1", "title": "Good item", "created": 3, "updated": 4},
+                {"listId": "l-1", "title": "no id item", "created": 3, "updated": 4},
+                {"id": "i-2", "listId": "l-1", "title": "Second good", "created": 5, "updated": 6}
+              ],
+              "lastSyncOk": 42
+            }
+        """.trimIndent()
+        val state = ListsCodec.decode(json)
+        assertEquals(listOf("Good", "Also good"), state.lists.map { it.title })
+        assertEquals(listOf("Good item", "Second good"), state.items.map { it.title })
+        assertEquals(2, state.version)
+        assertEquals("k", state.serverKey)
+        assertEquals(42L, state.lastSyncOk)
+    }
+
+    @Test
+    fun `null optionals stay null through the codec`() {
+        val state = ListsState(
+            lists = listOf(TodoList(id = "l-1", title = "No server", position = 0)),
+            items = listOf(TodoItem(id = "i-1", listId = "l-1", title = "t", created = 1L, updated = 2L)),
+        )
+        assertEquals(state, ListsCodec.decode(ListsCodec.encode(state)))
+    }
+
+    // ------------------------------------------------------------- addItem
+
+    @Test
+    fun `addItem cleans the title and caps it at 300 chars`() {
+        val state = Lists().addItem(baseState(), localList.id, "  buy   coffee\n  now  ", 5_000L)
+        val item = state.items.single()
+        assertEquals("buy coffee now", item.title)
+        assertEquals(localList.id, item.listId)
+        assertEquals(5_000L, item.created)
+        assertEquals(5_000L, item.updated)
+        assertNull(item.serverId)
+        assertTrue(item.id.startsWith("i-"))
+        val long = Lists().addItem(baseState(), localList.id, "x".repeat(350), 5_000L)
+        assertEquals(300, long.items.single().title.length)
+    }
+
+    @Test
+    fun `two added items get different ids`() {
+        var state = Lists().addItem(baseState(), localList.id, "one", 5_000L)
+        state = Lists().addItem(state, localList.id, "two", 5_001L)
+        assertNotEquals(state.items[0].id, state.items[1].id)
+    }
+
+    @Test
+    fun `addItem refuses blank titles and unknown or deleted lists`() {
+        val withDeleted = baseState(lists = baseState().lists + TodoList(id = "l-dead", title = "Dead", deleted = true))
+        val state = baseState()
+        assertEquals(state, Lists().addItem(state, localList.id, "   \n ", 1L))
+        assertEquals(state, Lists().addItem(state, "l-missing", "nope", 1L))
+        assertEquals(state, Lists().addItem(withDeleted, "l-dead", "nope", 1L))
+    }
+
+    @Test
+    fun `addItem keeps a due day`() {
+        val state = Lists().addItem(baseState(), localList.id, "rent", 5L, dueDay = 20_700L)
+        assertEquals(20_700L, state.items.single().dueDay)
+    }
+
+    // ------------------------------------------------------------- addMany
+
+    @Test
+    fun `addMany skips blanks, duplicates in batch and open items case-insensitively`() {
+        val state = baseState(
+            items = listOf(
+                syncedItem("i-milk", localList.id, "Milk"),
+                syncedItem("i-done-butter", localList.id, "Butter").copy(done = true, doneAt = 9L),
+            )
+        )
+        val result = Lists().addMany(
+            state,
+            localList.id,
+            listOf("MILK", "Eggs", "", "  ", "EGGS", "Butter", "Tea"),
+            2_000L,
+        )
+        assertEquals(3, result.added)
+        assertEquals(
+            listOf("Eggs", "Butter", "Tea"),
+            result.state.items.filter { it.created == 2_000L }.map { it.title },
+        )
+    }
+
+    @Test
+    fun `addMany on unknown or deleted list adds nothing`() {
+        val result = Lists().addMany(baseState(), "l-missing", listOf("x"), 1L)
+        assertEquals(0, result.added)
+        assertEquals(baseState(), result.state)
+        val withDeleted = baseState(lists = baseState().lists + TodoList(id = "l-dead", title = "Dead", deleted = true))
+        val dead = Lists().addMany(withDeleted, "l-dead", listOf("x"), 1L)
+        assertEquals(0, dead.added)
+        assertEquals(withDeleted, dead.state)
+    }
+
+    // ---------------------------------------------------------- dirty rules
+
+    @Test
+    fun `a never-synced item keeps the full dirty set through every mutation`() {
+        var state = baseState(items = listOf(localItem("i-1", localList.id, "t")))
+        state = Lists().toggleDone(state, "i-1", 10L)
+        assertEquals(ItemField.ALL, state.items.single().dirtyFields)
+        state = Lists().edit(state, "i-1", "new", "note", 20_600L, 11L)
+        assertEquals(ItemField.ALL, state.items.single().dirtyFields)
+        state = Lists().moveItem(state, "i-1", shopping.id, 12L)
+        val moved = state.items.single()
+        assertEquals(ItemField.ALL, moved.dirtyFields)
+        assertEquals(shopping.id, moved.listId)
+    }
+
+    @Test
+    fun `a synced item accumulates only the fields that changed`() {
+        var state = baseState(
+            items = listOf(
+                syncedItem("i-1", localList.id, "t", dirty = setOf(ItemField.TITLE)),
+            )
+        )
+        state = Lists().toggleDone(state, "i-1", 10L)
+        assertEquals(setOf(ItemField.TITLE, ItemField.DONE), state.items.single().dirtyFields)
+        assertEquals(true, state.items.single().done)
+        assertEquals(10L, state.items.single().doneAt)
+
+        state = Lists().edit(state, "i-1", "t", "a note", 20_600L, 11L)
+        val edited = state.items.single()
+        assertEquals(setOf(ItemField.TITLE, ItemField.DONE, ItemField.NOTE, ItemField.DUE), edited.dirtyFields)
+        assertEquals("a note", edited.note)
+        assertEquals(20_600L, edited.dueDay)
+        assertEquals(11L, edited.updated)
+    }
+
+    @Test
+    fun `toggleDone sets and clears doneAt`() {
+        val done = syncedItem("i-1", localList.id, "t").copy(done = true, doneAt = 5L)
+        var state = baseState(items = listOf(done))
+        state = Lists().toggleDone(state, "i-1", 10L)
+        val reopened = state.items.single()
+        assertFalse(reopened.done)
+        assertNull(reopened.doneAt)
+        state = Lists().toggleDone(state, "i-1", 20L)
+        assertTrue(state.items.single().done)
+        assertEquals(20L, state.items.single().doneAt)
+    }
+
+    @Test
+    fun `edit keeps the old title when the new one is blank and caps the note at 2000`() {
+        val state = baseState(items = listOf(syncedItem("i-1", localList.id, "keep me")))
+        val longNote = "x".repeat(2_500)
+        val edited = Lists().edit(state, "i-1", "   ", longNote, null, 5L).items.single()
+        assertEquals("keep me", edited.title)
+        assertEquals(2_000, edited.note.length)
+    }
+
+    @Test
+    fun `edit with no actual change leaves the state untouched`() {
+        val item = syncedItem("i-1", localList.id, "same", dirty = setOf(ItemField.TITLE)).copy(note = "n", dueDay = 7L)
+        val state = baseState(items = listOf(item))
+        assertEquals(state, Lists().edit(state, "i-1", "same", "n", 7L, 99L))
+        // Unknown id: unchanged too.
+        assertEquals(state, Lists().edit(state, "i-none", "x", "y", null, 99L))
+    }
+
+    @Test
+    fun `moveItem ignores the same list and unknown lists`() {
+        val state = baseState(items = listOf(syncedItem("i-1", localList.id, "t")))
+        assertEquals(state, Lists().moveItem(state, "i-1", localList.id, 5L))
+        assertEquals(state, Lists().moveItem(state, "i-1", "l-missing", 5L))
+        assertEquals(state, Lists().moveItem(state, "i-none", shopping.id, 5L))
+    }
+
+    // --------------------------------------------------------------- delete
+
+    @Test
+    fun `a never-synced local item is removed outright`() {
+        val state = baseState(items = listOf(localItem("i-1", localList.id, "t")))
+        val deleted = Lists().deleteItem(state, "i-1", 5L)
+        assertTrue(deleted.items.isEmpty())
+    }
+
+    @Test
+    fun `a synced item becomes a tombstone`() {
+        val state = baseState(items = listOf(syncedItem("i-1", localList.id, "t")))
+        val deleted = Lists().deleteItem(state, "i-1", 5L).items.single()
+        assertTrue(deleted.deleted)
+        assertEquals(5L, deleted.updated)
+    }
+
+    @Test
+    fun `a local item whose create was already attempted becomes a tombstone`() {
+        val state = baseState(items = listOf(localItem("i-1", localList.id, "t").copy(createAttempted = true)))
+        val deleted = Lists().deleteItem(state, "i-1", 5L).items.single()
+        assertTrue(deleted.deleted)
+        assertEquals(5L, deleted.updated)
+    }
+
+    @Test
+    fun `deleting an unknown item changes nothing`() {
+        val state = baseState(items = listOf(localItem("i-1", localList.id, "t")))
+        assertEquals(state, Lists().deleteItem(state, "i-none", 5L))
+    }
+
+    @Test
+    fun `restoreItem replaces by id or re-adds`() {
+        val snapshot = localItem("i-1", localList.id, "before")
+        val state = baseState(items = listOf(localItem("i-1", localList.id, "after")))
+        assertEquals("before", Lists().restoreItem(state, snapshot).items.single().title)
+        val readded = Lists().restoreItem(baseState(), snapshot).items.single()
+        assertEquals("before", readded.title)
+    }
+
+    @Test
+    fun `clearDone deletes only the done items of that list`() {
+        val state = baseState(
+            items = listOf(
+                localItem("i-done-1", localList.id, "d1").copy(done = true, doneAt = 1L),
+                localItem("i-open", localList.id, "o"),
+                localItem("i-done-other", shopping.id, "d2").copy(done = true, doneAt = 2L),
+                localItem("i-done-dead", localList.id, "d3").copy(done = true, doneAt = 3L, deleted = true),
+                syncedItem("i-done-synced", localList.id, "d4").copy(done = true, doneAt = 4L),
+            )
+        )
+        val cleared = Lists().clearDone(state, localList.id, 50L)
+        val ids = cleared.items.map { it.id }
+        assertFalse("i-done-1" in ids)
+        assertTrue("i-open" in ids)
+        assertTrue("i-done-other" in ids)
+        assertTrue("i-done-dead" in ids)
+        assertTrue(cleared.items.first { it.id == "i-done-synced" }.deleted)
+    }
+
+    // ------------------------------------------------------------ list CRUD
+
+    @Test
+    fun `addList refuses blank and case-insensitive duplicates`() {
+        val state = baseState()
+        assertNull(Lists().addList(state, "  ").list)
+        assertNull(Lists().addList(state, "shopping").list)
+        assertEquals(state, Lists().addList(state, "Shopping").state)
+        val result = Lists().addList(state, "Groceries")
+        val list = result.list!!
+        assertEquals("Groceries", list.title)
+        assertEquals(3, list.position) // max position + 1
+        assertTrue(list.dirty)
+        assertTrue(list.id.startsWith("l-"))
+        assertNull(list.serverId)
+        assertTrue(result.state.lists.any { it.id == list.id })
+    }
+
+    @Test
+    fun `addList position is max plus one even with gaps`() {
+        val state = baseState(lists = listOf(inbox.copy(position = 0), shopping.copy(position = 40)))
+        assertEquals(41, Lists().addList(state, "New").list!!.position)
+    }
+
+    @Test
+    fun `renameList enforces uniqueness and marks the list dirty`() {
+        val state = baseState()
+        assertEquals(state, Lists().renameList(state, localList.id, "shopping"))
+        assertEquals(state, Lists().renameList(state, localList.id, "  "))
+        assertEquals(state, Lists().renameList(state, "l-missing", "Whatever"))
+        val renamed = Lists().renameList(state, localList.id, "Chores")
+        assertEquals("Chores", renamed.lists.first { it.id == localList.id }.title)
+        assertTrue(renamed.lists.first { it.id == localList.id }.dirty)
+        // A rename to the title it already has changes nothing and adds no dirty flag.
+        val back = Lists().renameList(state, localList.id, "Errands")
+        assertFalse(back.lists.first { it.id == localList.id }.dirty)
+    }
+
+    @Test
+    fun `the Inbox cannot be renamed or deleted`() {
+        val state = baseState()
+        assertEquals(state, Lists().renameList(state, inbox.id, "Not Inbox"))
+        assertEquals(state, Lists().deleteList(state, inbox.id, 5L))
+    }
+
+    @Test
+    fun `deleting a local list removes it and its items`() {
+        val state = baseState(
+            items = listOf(
+                localItem("i-1", localList.id, "a"),
+                localItem("i-2", shopping.id, "b"),
+            )
+        )
+        val deleted = Lists().deleteList(state, localList.id, 5L)
+        assertNull(deleted.lists.firstOrNull { it.id == localList.id })
+        assertTrue(deleted.items.none { it.listId == localList.id })
+        assertEquals("b", deleted.items.single().title)
+    }
+
+    @Test
+    fun `deleting a synced list and its items marks them all deleted`() {
+        val state = baseState(
+            items = listOf(
+                syncedItem("i-1", shopping.id, "a"),
+                syncedItem("i-2", localList.id, "b"),
+            )
+        )
+        val deleted = Lists().deleteList(state, shopping.id, 5L)
+        assertTrue(deleted.lists.first { it.id == shopping.id }.deleted)
+        val listItems = deleted.items.filter { it.listId == shopping.id }
+        assertEquals(1, listItems.size)
+        assertTrue(listItems.single().deleted)
+        assertEquals(5L, listItems.single().updated)
+        assertFalse(deleted.items.first { it.id == "i-2" }.deleted)
+    }
+
+    @Test
+    fun `deleteList on unknown id changes nothing`() {
+        assertEquals(baseState(), Lists().deleteList(baseState(), "l-missing", 5L))
+    }
+
+    // -------------------------------------------------------------- lookup
+
+    @Test
+    fun `findListByTitle is case-insensitive and skips deleted lists`() {
+        val state = baseState(
+            lists = baseState().lists + TodoList(id = "l-dead", title = "Deleted One", deleted = true),
+        )
+        assertEquals(localList.id, Lists().findListByTitle(state, "  errands ")!!.id)
+        assertEquals(shopping.id, Lists().findListByTitle(state, "SHOPPING")!!.id)
+        assertNull(Lists().findListByTitle(state, "Deleted One"))
+        assertNull(Lists().findListByTitle(state, "  "))
+        assertNull(Lists().findListByTitle(state, "nope"))
+    }
+
+    @Test
+    fun `inbox prefers the isInbox flag and falls back to the title`() {
+        assertEquals(inbox.id, Lists().inbox(baseState())!!.id)
+        val fallback = baseState(
+            lists = listOf(TodoList(id = "l-x", title = "My Inbox", position = 0)),
+        )
+        assertNull(Lists().inbox(fallback))
+        val titled = fallback.copy(
+            lists = listOf(TodoList(id = "l-y", title = "Inbox", position = 0)),
+        )
+        assertEquals("l-y", Lists().inbox(titled)!!.id)
+        val deleted = baseState(lists = listOf(inbox.copy(deleted = true)))
+        assertNull(Lists().inbox(deleted))
+    }
+
+    @Test
+    fun `seedIfEmpty creates Inbox and Shopping exactly once`() {
+        val empty = ListsState()
+        val seeded = Lists().seedIfEmpty(empty)
+        assertEquals(2, seeded.lists.size)
+        val first = seeded.lists[0]
+        val second = seeded.lists[1]
+        assertEquals("Inbox", first.title)
+        assertTrue(first.isInbox)
+        assertEquals(0, first.position)
+        assertEquals("Shopping", second.title)
+        assertFalse(second.isInbox)
+        assertEquals(1, second.position)
+        assertTrue(first.dirty && second.dirty)
+
+        val again = Lists().seedIfEmpty(seeded)
+        assertEquals(seeded, again)
+
+        assertEquals(baseState(), Lists().seedIfEmpty(baseState()))
+    }
+
+    // ------------------------------------------------------------- viewing
+
+    @Test
+    fun `visibleItems shows open items by created ascending, then done by doneAt descending`() {
+        val items = listOf(
+            syncedItem("i-open-2", shopping.id, "open2").copy(created = 20L),
+            syncedItem("i-done-1", shopping.id, "done1").copy(done = true, doneAt = 100L, created = 5L),
+            syncedItem("i-dead", shopping.id, "dead").copy(deleted = true, created = 1L),
+            syncedItem("i-open-1", shopping.id, "open1").copy(created = 10L),
+            syncedItem("i-done-2", shopping.id, "done2").copy(done = true, doneAt = 200L, created = 2L),
+            syncedItem("i-other", localList.id, "other").copy(created = 1L),
+        )
+        val visible = Lists().visibleItems(baseState(items = items), shopping.id)
+        assertEquals(listOf("open1", "open2", "done2", "done1"), visible.map { it.title })
+    }
+
+    @Test
+    fun `openCount counts not-deleted open items of the list`() {
+        val items = listOf(
+            localItem("i-1", shopping.id, "a"),
+            localItem("i-2", shopping.id, "b").copy(done = true, doneAt = 1L),
+            localItem("i-3", shopping.id, "c").copy(deleted = true),
+            localItem("i-4", localList.id, "d"),
+        )
+        assertEquals(1, Lists().openCount(baseState(items = items), shopping.id))
+    }
+}

@@ -36,7 +36,13 @@ object Backup {
         Prefs.GERMAN_WEB_BASE_URL,
         // The day of the last "Move progress to the web app" export (task 05): says
         // this phone already imported its progress, which another device has not.
-        Prefs.GERMAN_WEB_PROGRESS_EXPORTED_DAY
+        Prefs.GERMAN_WEB_PROGRESS_EXPORTED_DAY,
+        // Vikunja lists sync (lists epic): the paired server address and the lapsed
+        // flag are device-specific pairing state; the last-sync timestamp is
+        // ephemeral progress. The token itself lives outside prefs entirely.
+        Prefs.VIKUNJA_BASE_URL,
+        Prefs.VIKUNJA_LAPSED,
+        Prefs.LISTS_LAST_SYNC
     )
     const val OWN_OPENS_PREFIX = "OWN_OPENS_"
 
@@ -47,6 +53,7 @@ object Backup {
     const val FILE_INTENTION_HISTORY = "intention_history.json"
     const val FILE_REVIEW_EVENTS = "review_events.json"
     const val FILE_PRACTICE_ITEMS = "practice_items.json"
+    const val FILE_LISTS = "lists.json"
 
     // Files in filesDir that are deliberately NOT exported:
     // - weather.json (WeatherCache) and rates.json (RatesCache): refetched from the network.
@@ -62,7 +69,9 @@ object Backup {
         FILE_INTENTION_HISTORY,
         FILE_REVIEW_EVENTS,
         // AI-generated practice items (#596): user data that costs money to regenerate.
-        FILE_PRACTICE_ITEMS
+        FILE_PRACTICE_ITEMS,
+        // Lists feature state (lists epic): user-created checklists and items.
+        FILE_LISTS
     )
 
     fun isVolatileKey(key: String): Boolean {

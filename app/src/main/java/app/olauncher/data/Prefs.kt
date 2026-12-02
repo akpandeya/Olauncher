@@ -158,6 +158,15 @@ class Prefs(context: Context) :
          * it. Device-specific, so it is one of [Backup.VOLATILE_KEYS].
          */
         const val GERMAN_WEB_PROGRESS_EXPORTED_DAY = "GERMAN_WEB_PROGRESS_EXPORTED_DAY"
+
+        /**
+         * Vikunja lists sync state (lists epic). Only these three live in
+         * prefs: the token itself is stored outside prefs and never backed
+         * up. All three are device-specific ([Backup.VOLATILE_KEYS]).
+         */
+        const val VIKUNJA_BASE_URL = "VIKUNJA_BASE_URL"
+        const val VIKUNJA_LAPSED = "VIKUNJA_LAPSED"
+        const val LISTS_LAST_SYNC = "LISTS_LAST_SYNC"
         const val AI_PROVIDER = "AI_PROVIDER"
         const val AI_PROVIDER_MELIOUS = "melious"
         const val AI_BASE_URL = "AI_BASE_URL"
