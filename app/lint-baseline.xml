@@ -7432,17 +7432,6 @@
     <issue
         id="RtlSymmetry"
         message="When you define `paddingStart` you should probably also define `paddingEnd` for right-to-left symmetry"
-        errorLine1="    android:paddingStart=&quot;8dp&quot; />"
-        errorLine2="    ~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/item_list_checkbox.xml"
-            line="8"
-            column="5"/>
-    </issue>
-
-    <issue
-        id="RtlSymmetry"
-        message="When you define `paddingStart` you should probably also define `paddingEnd` for right-to-left symmetry"
         errorLine1="    android:paddingStart=&quot;@dimen/popup_card_padding_horizontal&quot;>"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~">
         <location

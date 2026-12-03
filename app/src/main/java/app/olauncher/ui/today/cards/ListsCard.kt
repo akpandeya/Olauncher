@@ -29,8 +29,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * Pure row selection for the Today Lists card: at most [MAX_ROWS] rows, one per
- * list, filled in this order: the Inbox with open items, lists with items due
- * (today or overdue), one part-way reusable checklist, then the list chosen for
+ * list, filled in this order: the Inbox with open items (as a due row when any
+ * are due), other lists with items due (today or overdue), one part-way reusable checklist, then the list chosen for
  * the home Lists line (Shopping by default). Dates are compared against the
  * [LocalDate] passed in, never against the clock. The home screen's one line
  * uses [HomeListsLine] instead.
@@ -75,8 +75,12 @@ object ListsCardLines {
         fun add(row: Row) {
             if (rows.size < MAX_ROWS && row.listId !in rows) rows[row.listId] = row
         }
-        Lists.inbox(state)?.let { inbox -> openRow(state, inbox.id, inbox.title)?.let(::add) }
-        dueRows(state, today.toEpochDay()).forEach(::add)
+        val due = dueRows(state, today.toEpochDay())
+        Lists.inbox(state)?.let { inbox ->
+            val row = due.firstOrNull { it.listId == inbox.id } ?: openRow(state, inbox.id, inbox.title)
+            row?.let(::add)
+        }
+        due.forEach(::add)
         partWayChecklists(state).firstOrNull { it.listId !in rows }?.let(::add)
         val chosen = HomeListsLine.select(state, chosenListId, fallbackTitle = "")
         chosen.listId?.let { id -> openRow(state, id, chosen.title)?.let(::add) }

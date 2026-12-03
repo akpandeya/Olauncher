@@ -91,7 +91,22 @@ class ListsCardLinesTest {
             listOf(item("i1", inbox, dueDay = day(-1)), item("s1", shopping, dueDay = day(0))),
         )
         assertEquals(listOf(inbox.id, shopping.id), rows.map { it.listId })
-        assertEquals(Row.Open(inbox.id, "Inbox", openCount = 1), rows[0])
+        assertEquals(Row.Due(inbox.id, "Inbox", "title of i1", dueCount = 1, overdue = true), rows[0])
+    }
+
+    @Test
+    fun `an inbox with due items stays first and shows them as a due row`() {
+        val rows = select(
+            listOf(
+                item("e-older", errands, dueDay = day(-9)),
+                item("i-undated", inbox),
+                item("i-today", inbox, dueDay = day(0), created = 1),
+                item("i-late", inbox, dueDay = day(-3), created = 2),
+                item("i-future", inbox, dueDay = day(5)),
+            ),
+        )
+        assertEquals(listOf(inbox.id, errands.id), rows.map { it.listId })
+        assertEquals(Row.Due(inbox.id, "Inbox", "title of i-late", dueCount = 2, overdue = true), rows[0])
     }
 
     @Test
