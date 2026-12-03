@@ -52,6 +52,7 @@ enum class ItemField {
  * was already tried (so a local delete must become a tombstone, not a silent
  * drop). [createAttemptedTitle] is the title that create actually sent, so an
  * adoption check can recognize the server row even after a local rename.
+ * [createAttemptedAt] is when it was sent, which bounds what a delete may match.
  * [serverUpdated] is the server's opaque updated marker for conflict checks.
  */
 data class TodoItem(
@@ -69,6 +70,7 @@ data class TodoItem(
     val deleted: Boolean = false,
     val createAttempted: Boolean = false,
     val createAttemptedTitle: String = "",
+    val createAttemptedAt: Long = 0L,
     val serverUpdated: String = "",
 )
 
@@ -123,6 +125,7 @@ object ListsCodec {
                     .put("deleted", i.deleted)
                     .put("createAttempted", i.createAttempted)
                     .put("createAttemptedTitle", i.createAttemptedTitle)
+                    .put("createAttemptedAt", i.createAttemptedAt)
                     .put("serverUpdated", i.serverUpdated)
                     .apply {
                         i.serverId?.let { put("serverId", it) }
@@ -197,6 +200,7 @@ object ListsCodec {
                                 deleted = o.optBoolean("deleted", false),
                                 createAttempted = o.optBoolean("createAttempted", false),
                                 createAttemptedTitle = o.optString("createAttemptedTitle", ""),
+                                createAttemptedAt = o.optLong("createAttemptedAt", 0L),
                                 serverUpdated = o.optString("serverUpdated", ""),
                             )
                         )

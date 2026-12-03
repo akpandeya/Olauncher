@@ -529,7 +529,7 @@ class ListsSyncRunnerTest {
                 TodoItem(
                     id = "i-1", listId = "l-1", title = "Buy oat milk",
                     created = now - 60_000, updated = now - 60_000,
-                    deleted = true, createAttempted = true,
+                    deleted = true, createAttempted = true, createAttemptedAt = now - 120_000,
                 ),
             ),
         )
@@ -546,6 +546,55 @@ class ListsSyncRunnerTest {
         assertEquals(ListsSyncRunner.Outcome.SYNCED, outcome)
         assertTrue("the server row was deleted", api.calls.contains("deleteTask:55"))
         assertTrue("the tombstone is gone and nothing was pulled back", store.state.items.isEmpty())
+    }
+
+    @Test
+    fun `a same-titled task added long after the attempt is never deleted`() = runBlocking {
+        val sentAt = now - 3L * 24 * 60 * 60 * 1000
+        val state = ListsState(
+            lists = listOf(errandsList()),
+            items = listOf(
+                TodoItem(
+                    id = "i-1", listId = "l-1", title = "Buy oat milk",
+                    created = sentAt, updated = sentAt,
+                    deleted = true, createAttempted = true, createAttemptedAt = sentAt,
+                ),
+            ),
+        )
+        val store = FakeStore(state)
+        val api = FakeApi()
+        api.tasksResult = VResult.Ok(200, "[${taskJson(55, 7, "Buy oat milk", createdMillis = now - 1000)}]", 1)
+        api.projectsResult = VResult.Ok(200, "[${projectJson(7, "Errands")}]", 1)
+        runner(api, store).sync("tk_test_api_token_0001", {}, {})
+        assertFalse("someone else's task stays", api.calls.any { it.startsWith("deleteTask") })
+    }
+
+    @Test
+    fun `an undo while the delete is in flight creates the item again`() = runBlocking {
+        val state = ListsState(
+            lists = listOf(errandsList()),
+            items = listOf(
+                TodoItem(
+                    id = "i-1", listId = "l-1", serverId = 55, title = "Buy oat milk",
+                    created = now - 60_000, updated = now - 60_000,
+                    deleted = true, dirtyFields = emptySet(),
+                ),
+            ),
+        )
+        val store = FakeStore(state)
+        val api = FakeApi()
+        api.tasksResult = VResult.Ok(200, "[]", 1)
+        api.projectsResult = VResult.Ok(200, "[${projectJson(7, "Errands")}]", 1)
+        api.onCall = { call ->
+            if (call == "deleteTask") {
+                store.update { s -> s.copy(items = s.items.map { it.copy(deleted = false) }) }
+            }
+        }
+        runner(api, store).sync("tk_test_api_token_0001", {}, {})
+        val restored = store.state.items.single()
+        assertFalse(restored.deleted)
+        assertEquals(null, restored.serverId)
+        assertEquals(ItemField.ALL, restored.dirtyFields)
     }
 
     @Test

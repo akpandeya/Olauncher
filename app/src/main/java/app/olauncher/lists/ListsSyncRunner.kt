@@ -7,6 +7,7 @@ import app.olauncher.data.store.VikunjaProject
 import app.olauncher.data.store.VikunjaTask
 import app.olauncher.data.store.VikunjaUser
 import java.time.ZoneId
+import kotlin.math.abs
 
 /**
  * The server calls the lists sync needs. The real [VikunjaApi] sits behind
@@ -221,8 +222,15 @@ class ListsSyncRunner(
         val state = store.read()
         val linked = state.items.mapNotNullTo(HashSet()) { it.serverId }
         val projectId = state.lists.firstOrNull { it.id == current.listId }?.serverId
+        // This match leads to a server delete and the list may be shared, so only
+        // a task created in that list around the moment of the attempt counts.
+        // Anything less certain is left on the server.
+        val sentAt = current.createAttemptedAt
         val candidates = adoptionTasks.filter { task ->
-            task.id !in linked && (projectId == null || task.projectId == projectId)
+            val created = task.createdMillis
+            task.id !in linked && projectId != null && task.projectId == projectId &&
+                sentAt > 0 && created != null &&
+                abs(created - sentAt) <= ListsSyncPlan.ADOPT_WINDOW_MS
         }
         val found = ListsSyncPlan.adoptOrphanCreate(current, candidates)
         if (found == null) {
@@ -312,9 +320,19 @@ class ListsSyncRunner(
                     is VResult.Ok -> {
                         store.update { s ->
                             s.copy(items = s.items.mapNotNull { i ->
-                                // Only drop it while it is still a tombstone; a
-                                // restore during the call keeps the item.
-                                if (i.id == op.item.id && i.deleted) null else i
+                                when {
+                                    i.id != op.item.id -> i
+                                    i.deleted -> null
+                                    // Restored while the delete was in flight: the
+                                    // server row is gone, so create it again.
+                                    i.serverId == current.serverId -> i.copy(
+                                        serverId = null,
+                                        createAttempted = false,
+                                        serverUpdated = "",
+                                        dirtyFields = ItemField.ALL,
+                                    )
+                                    else -> i
+                                }
                             })
                         }
                         Step.CONTINUE
@@ -379,7 +397,7 @@ class ListsSyncRunner(
         store.update { s ->
             s.copy(items = s.items.map { i ->
                 if (i.id == item.id && !i.deleted) {
-                    i.copy(createAttempted = true, createAttemptedTitle = item.title)
+                    i.copy(createAttempted = true, createAttemptedTitle = item.title, createAttemptedAt = clock.now())
                 } else {
                     i
                 }
