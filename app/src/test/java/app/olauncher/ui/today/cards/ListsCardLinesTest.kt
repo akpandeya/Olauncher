@@ -3,10 +3,9 @@ package app.olauncher.ui.today.cards
 import app.olauncher.lists.ListsState
 import app.olauncher.lists.TodoItem
 import app.olauncher.lists.TodoList
+import app.olauncher.ui.today.cards.ListsCardLines.Row
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ListsCardLinesTest {
@@ -16,148 +15,144 @@ class ListsCardLinesTest {
     private val inbox = TodoList(id = "l-inbox", title = "Inbox", position = 0, isInbox = true)
     private val shopping = TodoList(id = "l-shopping", title = "Shopping", position = 1)
     private val errands = TodoList(id = "l-errands", title = "Errands", position = 2)
+    private val garden = TodoList(id = "l-garden", title = "Garden", position = 3)
+    private val parent = TodoList(id = "l-checklists", serverId = 70, title = "Checklists", position = 4)
+    private val packing = TodoList(id = "l-packing", serverId = 71, parentServerId = 70, title = "Packing", position = 5)
+    private val closing = TodoList(id = "l-closing", serverId = 72, parentServerId = 70, title = "Closing up", position = 6)
+    private val all = listOf(inbox, shopping, errands, garden, parent, packing, closing)
 
     private fun item(
         id: String,
-        listId: String = inbox.id,
-        title: String = id,
+        list: TodoList,
         dueDay: Long? = null,
-        done: Boolean = false,
+        doneAt: Long? = null,
         deleted: Boolean = false,
         created: Long = 1_000L,
     ) = TodoItem(
         id = id,
-        listId = listId,
-        title = title,
-        done = done,
+        listId = list.id,
+        title = "title of $id",
+        done = doneAt != null,
+        doneAt = doneAt,
         dueDay = dueDay,
         created = created,
         updated = created,
         deleted = deleted,
     )
 
-    private fun state(
-        items: List<TodoItem>,
-        lists: List<TodoList> = listOf(inbox, shopping, errands),
-    ) = ListsState(lists = lists, items = items)
-
     private fun day(offset: Long): Long = today.toEpochDay() + offset
 
+    private fun select(items: List<TodoItem>, lists: List<TodoList> = all, chosen: String = "") =
+        ListsCardLines.select(ListsState(lists = lists, items = items), today, chosen)
+
+    private fun partWay(list: TodoList, tickedAt: Long) = listOf(
+        item("${list.id}-ticked", list, doneAt = tickedAt),
+        item("${list.id}-open", list),
+    )
+
     @Test
-    fun `overdue items are kept and sorted first`() {
-        val lines = ListsCardLines.select(
-            state(
-                listOf(
-                    item("today", dueDay = day(0), created = 1),
-                    item("overdue", dueDay = day(-2), created = 2),
-                    item("older", dueDay = day(-5), created = 3),
-                )
+    fun `rows follow inbox, due, checklist order and stop at three`() {
+        val rows = select(
+            listOf(item("s1", shopping), item("e1", errands, dueDay = day(0)), item("i1", inbox)) +
+                partWay(packing, 5L),
+        )
+        assertEquals(listOf(inbox.id, errands.id, packing.id), rows.map { it.listId })
+    }
+
+    @Test
+    fun `the chosen list fills a free row after the others`() {
+        val rows = select(
+            partWay(packing, 5L) + listOf(item("s1", shopping), item("s2", shopping)),
+        )
+        assertEquals(
+            listOf(
+                Row.Checklist(packing.id, "Packing", done = 1, total = 2),
+                Row.Open(shopping.id, "Shopping", openCount = 2),
             ),
-            today,
+            rows,
         )
-        assertEquals(listOf("older", "overdue", "today"), lines.due.map { it.id })
     }
 
     @Test
-    fun `items due today are selected`() {
-        val lines = ListsCardLines.select(state(listOf(item("today", dueDay = day(0)))), today)
-        assertEquals(listOf("today"), lines.due.map { it.id })
+    fun `the home line choice replaces shopping`() {
+        val rows = select(listOf(item("s1", shopping), item("g1", garden)), chosen = garden.id)
+        assertEquals(listOf(Row.Open(garden.id, "Garden", openCount = 1)), rows)
     }
 
     @Test
-    fun `future and undated items are excluded from the card`() {
-        val lines = ListsCardLines.select(
-            state(
-                listOf(
-                    item("tomorrow", dueDay = day(1)),
-                    item("undated"),
-                )
+    fun `an inbox without open items has no row`() {
+        val rows = select(listOf(item("done", inbox, doneAt = 3L), item("gone", inbox, deleted = true)))
+        assertEquals(emptyList<Row>(), rows)
+    }
+
+    @Test
+    fun `one list never gets two rows`() {
+        val rows = select(
+            listOf(item("i1", inbox, dueDay = day(-1)), item("s1", shopping, dueDay = day(0))),
+        )
+        assertEquals(listOf(inbox.id, shopping.id), rows.map { it.listId })
+        assertEquals(Row.Open(inbox.id, "Inbox", openCount = 1), rows[0])
+    }
+
+    @Test
+    fun `due rows group by list, oldest first, and describe the oldest item`() {
+        val rows = select(
+            listOf(
+                item("g-today", garden, dueDay = day(0)),
+                item("e-late", errands, dueDay = day(-1), created = 1),
+                item("e-oldest", errands, dueDay = day(-4), created = 2),
             ),
-            today,
         )
-        assertTrue(lines.due.isEmpty())
-        assertFalse(lines.hasContent)
-    }
-
-    @Test
-    fun `done items are excluded everywhere`() {
-        val lines = ListsCardLines.select(
-            state(
-                listOf(
-                    item("done-due", dueDay = day(0), done = true),
-                    item("done-undated", done = true),
-                )
+        assertEquals(
+            listOf(
+                Row.Due(errands.id, "Errands", "title of e-oldest", dueCount = 2, overdue = true),
+                Row.Due(garden.id, "Garden", "title of g-today", dueCount = 1, overdue = false),
             ),
-            today,
+            rows,
         )
-        assertTrue(lines.due.isEmpty())
-        assertEquals(0, lines.shoppingCount)
-        assertFalse(lines.hasContent)
     }
 
     @Test
-    fun `deleted items are excluded everywhere`() {
-        val lines = ListsCardLines.select(
-            state(
-                listOf(
-                    item("deleted-due", dueDay = day(0), deleted = true),
-                    item("deleted-undated", deleted = true),
-                )
+    fun `future, undated, done, deleted and orphaned items are not due`() {
+        val removed = errands.copy(deleted = true)
+        val rows = select(
+            listOf(
+                item("tomorrow", garden, dueDay = day(1)),
+                item("undated", garden),
+                item("done", garden, dueDay = day(0), doneAt = 3L),
+                item("deleted", garden, dueDay = day(0), deleted = true),
+                item("orphan", removed, dueDay = day(0)),
             ),
-            today,
+            lists = listOf(garden, removed),
         )
-        assertTrue(lines.due.isEmpty())
+        assertEquals(emptyList<Row>(), rows)
     }
 
     @Test
-    fun `items of other lists are not inbox rows`() {
-        val lines = ListsCardLines.select(
-            state(listOf(item("errand", listId = errands.id, dueDay = day(0)))),
-            today,
+    fun `only the most recently ticked part-way checklist is shown`() {
+        val rows = select(partWay(packing, 10L) + partWay(closing, 20L))
+        assertEquals(listOf(closing.id), rows.map { it.listId })
+    }
+
+    @Test
+    fun `a checklist already shown as due leaves the slot to the next one`() {
+        val rows = select(
+            partWay(packing, 10L) + partWay(closing, 20L) + item("c-due", closing, dueDay = day(0)),
         )
-        assertTrue(lines.due.isEmpty())
+        assertEquals(listOf(closing.id, packing.id), rows.map { it.listId })
     }
 
     @Test
-    fun `only the first three due items are listed`() {
-        val items = (1..4).map { item("i$it", dueDay = day(0), created = it.toLong()) }
-        val lines = ListsCardLines.select(state(items), today)
-        assertEquals(listOf("i1", "i2", "i3"), lines.due.map { it.id })
-    }
-
-    @Test
-    fun `shopping counts only its open items`() {
-        val lines = ListsCardLines.select(
-            state(
-                listOf(
-                    item("s1", listId = shopping.id),
-                    item("s2", listId = shopping.id),
-                    item("s-done", listId = shopping.id, done = true),
-                    item("s-deleted", listId = shopping.id, deleted = true),
-                    item("inbox-open", listId = inbox.id),
-                )
-            ),
-            today,
+    fun `untouched and finished checklists and ordinary lists are not part-way`() {
+        val rows = select(
+            listOf(item("untouched", packing), item("finished", closing, doneAt = 4L)) +
+                partWay(errands, 5L),
         )
-        assertEquals(2, lines.shoppingCount)
-        assertTrue(lines.hasContent)
+        assertEquals(emptyList<Row>(), rows)
     }
 
     @Test
-    fun `no inbox and no shopping means nothing to show`() {
-        val lines = ListsCardLines.select(state(items = emptyList(), lists = listOf(errands)), today)
-        assertEquals(0, lines.shoppingCount)
-        assertFalse(lines.hasContent)
-    }
-
-    @Test
-    fun `shopping keeps the card visible even without inbox rows`() {
-        val lines = ListsCardLines.select(
-            state(listOf(item("s1", listId = shopping.id))),
-            today,
-        )
-        assertTrue(lines.due.isEmpty())
-        assertEquals(1, lines.shoppingCount)
-        assertTrue(lines.hasContent)
+    fun `no lists means nothing to show`() {
+        assertEquals(emptyList<Row>(), select(items = emptyList(), lists = emptyList()))
     }
 }

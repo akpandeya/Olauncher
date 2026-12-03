@@ -740,7 +740,12 @@
         <item quantity="other">%d open</item>
     </plurals>
     <string name="lists_card_cd" tools:ignore="MissingTranslation">%1$s, %2$s</string>
-    <string name="lists_card_shopping" tools:ignore="MissingTranslation">Shopping · %1$d</string>
+    <string name="lists_card_due_name" tools:ignore="MissingTranslation">%1$s · %2$s</string>
+    <plurals name="lists_card_due_count" tools:ignore="MissingTranslation">
+        <item quantity="one">%d due</item>
+        <item quantity="other">%d due</item>
+    </plurals>
+    <string name="lists_card_overdue" tools:ignore="MissingTranslation">Overdue</string>
     <string name="lists_card_title" tools:ignore="MissingTranslation">Lists</string>
     <string name="lists_card_actions" tools:ignore="MissingTranslation">Rename or delete</string>
     <string name="lists_sync_synced" tools:ignore="MissingTranslation">Synced · %1$s</string>
@@ -814,7 +819,6 @@
     <string name="lists_item_discard_message" tools:ignore="MissingTranslation">Your edits to this item will be lost.</string>
     <string name="lists_item_discard_action" tools:ignore="MissingTranslation">Discard</string>
     <string name="lists_undo_item_deleted" tools:ignore="MissingTranslation">Item deleted</string>
-    <string name="lists_undo_item_done" tools:ignore="MissingTranslation">Item done</string>
     <string name="lists_undo_list_deleted" tools:ignore="MissingTranslation">List deleted</string>
     <string name="lists_undo_start_over" tools:ignore="MissingTranslation">List started over</string>
     <string name="lists_undo_moved" tools:ignore="MissingTranslation">Moved to %1$s</string>
