@@ -353,6 +353,103 @@ class ListsSyncPlanTest {
         assertTrue(pulled.items.any { it.id == "i-open" })
     }
 
+    // ---- applyPull: read-only parent and labels ----
+
+    @Test
+    fun `pull sets the parent of new and merged lists from the server`() {
+        val existing = list("l-child", "Child", serverId = 8)
+        val state = ListsState(
+            lists = listOf(existing, list("l-inbox", "Inbox", isInbox = true)),
+        )
+        val remote = listOf(
+            project(7, "Parent"),
+            project(8, "Child", parentProjectId = 7L),
+            project(9, "New kid", parentProjectId = 7L),
+        )
+        val pulled = ListsSyncPlan.applyPull(state, remote, emptyList(), true, me, now)
+        assertEquals(7L, pulled.lists.first { it.id == "l-child" }.parentServerId)
+        assertEquals(7L, pulled.lists.first { it.title == "New kid" }.parentServerId)
+        assertNull("a top-level project has no parent", pulled.lists.first { it.title == "Parent" }.parentServerId)
+    }
+
+    @Test
+    fun `pull removes a parent even from a dirty list`() {
+        val child = list("l-child", "Child renamed here", serverId = 8, parentServerId = 7L, dirty = true)
+        val pulled = ListsSyncPlan.applyPull(
+            ListsState(lists = listOf(child)),
+            listOf(project(8, "Child")), // parent_project_id 0 now
+            emptyList(), true, me, now,
+        )
+        val list = pulled.lists.single()
+        assertNull("the server removed the parent, so it is gone locally", list.parentServerId)
+        assertTrue("the local rename is still pending", list.dirty)
+        assertEquals("Child renamed here", list.title)
+    }
+
+    @Test
+    fun `pull moves a dirty list to a new parent too`() {
+        val child = list("l-child", "Child", serverId = 8, parentServerId = 7L, dirty = true)
+        val pulled = ListsSyncPlan.applyPull(
+            ListsState(lists = listOf(child)),
+            listOf(project(8, "Child", parentProjectId = 12L)),
+            emptyList(), true, me, now,
+        )
+        assertEquals(12L, pulled.lists.single().parentServerId)
+    }
+
+    @Test
+    fun `pull gives new tasks their labels and follows the server on known items`() {
+        val errands = list("l-errands", "Errands", serverId = 7)
+        val state = ListsState(
+            lists = listOf(errands, list("l-inbox", "Inbox", isInbox = true)),
+            items = listOf(
+                item("i-clean", "l-errands", "Clean", serverId = 5, dirty = emptySet(), created = 1, updated = 1)
+                    .copy(labels = listOf("stale", "old")),
+                item(
+                    "i-dirty", "l-errands", "Dirty", serverId = 6,
+                    dirty = setOf(ItemField.TITLE), created = 2, updated = 2,
+                ).copy(labels = listOf("stale")),
+                item("i-none", "l-errands", "No labels", serverId = 9, dirty = emptySet(), created = 3, updated = 3),
+            ),
+        )
+        val tasks = listOf(
+            task(5, 7, "Clean", labels = listOf("a", "b")),
+            task(6, 7, "Dirty", labels = listOf("c")),
+            task(9, 7, "No labels"),
+            task(11, 7, "Fresh arrival", labels = listOf("new", "two words")),
+        )
+        val pulled = ListsSyncPlan.applyPull(state, listOf(project(7, "Errands")), tasks, true, me, now)
+        assertEquals(listOf("a", "b"), pulled.items.first { it.id == "i-clean" }.labels)
+        assertEquals("labels follow the server even on an item with unpushed edits", listOf("c"), pulled.items.first { it.id == "i-dirty" }.labels)
+        assertEquals("no remote labels means none", emptyList<String>(), pulled.items.first { it.id == "i-none" }.labels)
+        assertEquals(listOf("new", "two words"), pulled.items.first { it.serverId == 11L }.labels)
+    }
+
+    @Test
+    fun `labels and parents never dirty a record and never get pushed`() {
+        val child = list("l-child", "Child", serverId = 8, parentServerId = 7L)
+        // The Inbox already exists on the server, so its absence from the
+        // remote set cannot look like a create the pull should push.
+        val inbox = list("l-inbox", "Inbox", serverId = 1, isInbox = true)
+        val state = ListsState(
+            lists = listOf(child, inbox),
+            items = listOf(
+                item("i-1", "l-child", "Soap", serverId = 5, dirty = emptySet(), created = 1, updated = 1),
+            ),
+        )
+        val pulled = ListsSyncPlan.applyPull(
+            state,
+            listOf(project(1, "Inbox"), project(8, "Child", parentProjectId = 9L)),
+            listOf(task(5, 8, "Soap", labels = listOf("errand"))),
+            true, me, now,
+        )
+        assertFalse(pulled.lists.single { it.id == "l-child" }.dirty)
+        assertTrue(pulled.items.single().dirtyFields.isEmpty())
+        assertTrue(pulled.items.single().labels.isNotEmpty())
+        // The pull changed nothing the phone could push: no ops arise.
+        assertTrue(ListsSyncPlan.pushOps(pulled).isEmpty())
+    }
+
     // ---- adoptOrphanCreate ----
 
     @Test
@@ -397,11 +494,12 @@ class ListsSyncPlanTest {
         val state = ListsState(
             serverKey = "old.example.com|probe-user",
             lists = listOf(
-                list("l-1", "Errands", serverId = 7, dirty = false),
+                list("l-1", "Errands", serverId = 7, parentServerId = 3, dirty = false),
                 list("l-gone", "Old", serverId = 9, deleted = true),
             ),
             items = listOf(
-                item("i-1", "l-1", "Soap", serverId = 5, dirty = emptySet(), created = 1, updated = 1),
+                item("i-1", "l-1", "Soap", serverId = 5, dirty = emptySet(), created = 1, updated = 1)
+                    .copy(labels = listOf("errand")),
                 item("i-2", "l-1", "Deleted", serverId = 6, dirty = emptySet(), deleted = true, created = 2, updated = 2),
                 item("i-3", "l-1", "Local", created = 3, updated = 3, createAttempted = true),
             ),
@@ -412,12 +510,14 @@ class ListsSyncPlanTest {
         assertEquals("todo.example.com|other-user", signedIn.serverKey)
         val errands = signedIn.lists.first { it.id == "l-1" }
         assertNull(errands.serverId)
+        assertNull("the old account's parent is gone too", errands.parentServerId)
         val gone = signedIn.lists.first { it.id == "l-gone" }
         assertNull(gone.serverId)
         assertTrue(gone.deleted)
         assertEquals(2, signedIn.items.size) // the tombstone dropped
         for (item in signedIn.items) {
             assertNull(item.serverId)
+            assertEquals("the old account's labels are gone too", emptyList<String>(), item.labels)
             assertEquals(ItemField.ALL, item.dirtyFields)
             assertFalse(item.createAttempted)
             assertEquals("", item.serverUpdated)
@@ -442,6 +542,7 @@ class ListsSyncPlanTest {
         id: String,
         title: String,
         serverId: Long? = null,
+        parentServerId: Long? = null,
         position: Int = 0,
         isInbox: Boolean = false,
         deleted: Boolean = false,
@@ -449,6 +550,7 @@ class ListsSyncPlanTest {
     ) = TodoList(
         id = id,
         serverId = serverId,
+        parentServerId = parentServerId,
         title = title,
         position = position,
         isInbox = isInbox,
@@ -486,14 +588,22 @@ class ListsSyncPlanTest {
         createAttempted = createAttempted,
     )
 
-    private fun project(id: Long, title: String, position: Int = id.toInt()) =
-        VikunjaProject(id = id, title = title, hexColor = "", ownerName = "probe-user", position = position, isArchived = false)
+    private fun project(
+        id: Long,
+        title: String,
+        position: Int = id.toInt(),
+        parentProjectId: Long? = null,
+    ) = VikunjaProject(
+        id = id, title = title, hexColor = "", ownerName = "probe-user", position = position,
+        isArchived = false, parentProjectId = parentProjectId,
+    )
 
     private fun task(
         id: Long,
         projectId: Long,
         title: String,
         description: String = "",
+        labels: List<String> = emptyList(),
         done: Boolean = false,
         doneAtMillis: Long? = null,
         dueDay: Long? = null,
@@ -504,6 +614,7 @@ class ListsSyncPlanTest {
         projectId = projectId,
         title = title,
         description = description,
+        labels = labels,
         done = done,
         doneAtMillis = doneAtMillis,
         dueDay = dueDay,

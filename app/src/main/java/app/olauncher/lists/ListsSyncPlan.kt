@@ -90,7 +90,10 @@ object ListsSyncPlan {
      * resurrected and its tasks are not re-created.
      *
      * For every matched item, locally dirty fields win over the remote task;
-     * every other field takes the remote. Items missing remotely are removed
+     * every other field takes the remote. The read-only fields the phone never
+     * pushes — a list's [TodoList.parentServerId] and an item's
+     * [TodoItem.labels] — always take the remote value, dirty record or not.
+     * Items missing remotely are removed
      * only when [complete] is true, they have a server id and they are not
      * dirty. A list that vanished remotely (not user-deleted) is tombstoned
      * without its server id, so the project can return; its items that are
@@ -132,6 +135,7 @@ object ListsSyncPlan {
                     isInbox = false,
                     hexColor = project.hexColor,
                     ownerName = owner(project, me, current = ""),
+                    parentServerId = project.parentProjectId,
                 )
                 localIdByServerId[project.id] = id
                 continue
@@ -143,6 +147,9 @@ object ListsSyncPlan {
                 // local title; the flag clears once the titles agree again.
                 title = if (local.dirty) local.title else project.title,
                 position = project.position,
+                // The parent is read-only: even a dirty list follows the
+                // server's parent, including its removal (id 0).
+                parentServerId = project.parentProjectId,
                 hexColor = project.hexColor,
                 ownerName = owner(project, me, current = local.ownerName),
                 dirty = local.dirty && !local.title.equals(project.title, ignoreCase = true),
@@ -213,6 +220,7 @@ object ListsSyncPlan {
                     serverId = task.id,
                     title = task.title,
                     note = task.description,
+                    labels = task.labels,
                     done = task.done,
                     doneAt = task.doneAtMillis,
                     dueDay = task.dueDay,
@@ -266,18 +274,21 @@ object ListsSyncPlan {
      * [ListsState.serverKey]): every server id is worthless on the new
      * server, so all of them are cleared, every item becomes fully dirty
      * (it will be created there), create attempts reset and item tombstones
-     * drop (the new server never had those rows). The same account again
-     * changes nothing — the server still knows the rows.
+     * drop (the new server never had those rows). The server-owned read-only
+     * fields — a list's [TodoList.parentServerId] and an item's
+     * [TodoItem.labels] — belong to the old account and are cleared too.
+     * The same account again changes nothing — the server still knows the rows.
      */
     fun onSignIn(state: ListsState, serverKey: String): ListsState {
         if (serverKey == state.serverKey) return state
         return state.copy(
             serverKey = serverKey,
-            lists = state.lists.map { it.copy(serverId = null) },
+            lists = state.lists.map { it.copy(serverId = null, parentServerId = null) },
             items = state.items.mapNotNull { item ->
                 if (item.deleted) null
                 else item.copy(
                     serverId = null,
+                    labels = emptyList(),
                     dirtyFields = ItemField.ALL,
                     createAttempted = false,
                     serverUpdated = "",
@@ -314,6 +325,9 @@ object ListsSyncPlan {
         return item.copy(
             title = if (ItemField.TITLE in item.dirtyFields) item.title else remote.title,
             note = if (ItemField.NOTE in item.dirtyFields) item.note else remote.description,
+            // Labels are read-only: they always follow the server (never
+            // pushed, never dirty), even on an item with unpushed changes.
+            labels = remote.labels,
             done = if (ItemField.DONE in item.dirtyFields) item.done else remote.done,
             doneAt = if (ItemField.DONE in item.dirtyFields) item.doneAt else remote.doneAtMillis,
             dueDay = if (ItemField.DUE in item.dirtyFields) item.dueDay else remote.dueDay,
