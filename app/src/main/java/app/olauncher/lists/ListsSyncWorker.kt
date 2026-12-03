@@ -60,7 +60,7 @@ class ListsSyncWorker(
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        SYNC_LOCK.withLock {
+        return@withContext SYNC_LOCK.withLock {
             runLocked()
         }
     }
@@ -77,7 +77,7 @@ class ListsSyncWorker(
             store = ListsStore(context),
             clock = ListsClock { System.currentTimeMillis() },
         )
-        when (
+        return when (
             runner.sync(
                 token = credential.token,
                 onUnauthorized = {

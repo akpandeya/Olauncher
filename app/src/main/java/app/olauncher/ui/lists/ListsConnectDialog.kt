@@ -10,7 +10,7 @@ import android.widget.TextView
 import androidx.appcompat.widget.AppCompatEditText
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
-import androidx.lifecycle.CoroutineScope
+import kotlinx.coroutines.CoroutineScope
 import app.olauncher.R
 import app.olauncher.data.Prefs
 import app.olauncher.data.store.ConnectResult
