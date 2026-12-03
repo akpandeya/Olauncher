@@ -84,6 +84,7 @@
     <dimen name="list_card_padding_horizontal">16dp</dimen>
     <dimen name="list_card_padding_vertical">14dp</dimen>
     <dimen name="list_card_min_height">72dp</dimen>
+    <dimen name="list_overview_indent">20dp</dimen>
     <dimen name="list_row_min_height">56dp</dimen>
     <dimen name="list_check_touch">48dp</dimen>
     <dimen name="list_check_inset">13dp</dimen>

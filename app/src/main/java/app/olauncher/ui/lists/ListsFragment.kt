@@ -29,10 +29,12 @@ import app.olauncher.helper.showAppActionPopup
 import app.olauncher.helper.showPopupMenu
 import app.olauncher.helper.showToast
 import app.olauncher.lists.Lists
+import app.olauncher.lists.ListsOverviewPlanner
 import app.olauncher.lists.ListsState
 import app.olauncher.lists.ListsStatus
 import app.olauncher.lists.ListsStore
 import app.olauncher.lists.ListsSync
+import app.olauncher.lists.OverviewRow
 import app.olauncher.lists.TodoItem
 import app.olauncher.lists.TodoList
 import app.olauncher.ui.AppAction
@@ -135,21 +137,11 @@ class ListsFragment : BaseFragment(), OverviewHost {
             now = System.currentTimeMillis(),
             format = statusFormat(context),
         )
-        val rows = ArrayList<OverviewItem>()
         // The overflow always shows the sync menu.
-        rows.add(OverviewItem.Header(line.kind, line.text, dotColor(context, line.kind), true))
-        for (list in orderedLists()) {
-            rows.add(OverviewItem.Card(list, Lists.openCount(state, list.id), animate = animateCards))
-        }
-        adapter.submitList(rows)
+        val header = OverviewRow.Header(line.kind, line.text, dotColor(context, line.kind), true)
+        adapter.submitList(ListsOverviewPlanner.rows(state, header, animate = animateCards))
         animateCards = false
         renderSyncingDot(line.kind)
-    }
-
-    private fun orderedLists(): List<TodoList> {
-        val inbox = Lists.inbox(state)
-        val rest = state.lists.filter { !it.deleted && it.id != inbox?.id }.sortedBy { it.position }
-        return listOfNotNull(inbox) + rest
     }
 
     private fun dotColor(context: Context, kind: ListsStatus.Kind): Int = when (kind) {

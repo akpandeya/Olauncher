@@ -41,7 +41,8 @@ object ListsCapture {
 
     /**
      * Adds [items] to the list titled "Shopping", creating it when missing.
-     * Blank and open duplicates are skipped by [Lists.addMany].
+     * Blank and open duplicates are skipped by [Lists.addMany]; done matches
+     * are revived and counted.
      */
     fun addShopping(state: ListsState, items: List<String>, now: Long): Outcome {
         val (withList, shopping) = listFor(state, Lists.SHOPPING_TITLE)

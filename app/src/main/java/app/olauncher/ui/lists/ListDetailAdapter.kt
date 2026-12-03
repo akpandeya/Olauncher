@@ -6,6 +6,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
+import android.widget.LinearLayout
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
@@ -17,7 +18,9 @@ import app.olauncher.R
 import app.olauncher.databinding.ItemListDetailHeaderBinding
 import app.olauncher.databinding.ItemListDoneHeaderBinding
 import app.olauncher.databinding.ItemListEmptyBinding
+import app.olauncher.databinding.ItemListFilterChipsBinding
 import app.olauncher.databinding.ItemListItemBinding
+import app.olauncher.databinding.ItemListShowMoreBinding
 import app.olauncher.helper.MotionPolicy
 import app.olauncher.helper.SystemMotion
 import app.olauncher.helper.getColorFromAttr
@@ -25,6 +28,7 @@ import app.olauncher.helper.hapticLongClick
 import app.olauncher.lists.ListRows
 import app.olauncher.lists.ListsText
 import app.olauncher.lists.TodoItem
+import app.olauncher.ui.today.TodayChips
 import app.olauncher.ui.today.attachPressScale
 import java.time.LocalDate
 
@@ -35,6 +39,8 @@ interface DetailHost {
     fun onItemClick(item: TodoItem)
     fun onCheckClick(item: TodoItem)
     fun onDoneToggle()
+    fun onShowMore()
+    fun onFilterClick(label: String?)
     fun onClearDone(anchor: View)
 }
 
@@ -56,17 +62,21 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
 
     override fun getItemViewType(position: Int): Int = when (val row = getItem(position)) {
         is ListRows.Row.Header -> VIEW_HEADER
+        is ListRows.Row.Filter -> VIEW_FILTER
         is ListRows.Row.Empty -> VIEW_EMPTY
         is ListRows.Row.DoneHeader -> VIEW_DONE_HEADER
         is ListRows.Row.Item -> if (row.item.done) VIEW_DONE_ITEM else VIEW_OPEN_ITEM
+        is ListRows.Row.ShowMore -> VIEW_SHOW_MORE
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
         val inflater = LayoutInflater.from(parent.context)
         return when (viewType) {
             VIEW_HEADER -> HeaderHolder(ItemListDetailHeaderBinding.inflate(inflater, parent, false), host)
+            VIEW_FILTER -> FilterHolder(ItemListFilterChipsBinding.inflate(inflater, parent, false), host)
             VIEW_EMPTY -> EmptyHolder(ItemListEmptyBinding.inflate(inflater, parent, false))
             VIEW_DONE_HEADER -> DoneHeaderHolder(ItemListDoneHeaderBinding.inflate(inflater, parent, false), host)
+            VIEW_SHOW_MORE -> ShowMoreHolder(ItemListShowMoreBinding.inflate(inflater, parent, false), host)
             else -> ItemHolder(ItemListItemBinding.inflate(inflater, parent, false), host)
         }
     }
@@ -74,9 +84,11 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         when (val row = getItem(position)) {
             is ListRows.Row.Header -> (holder as HeaderHolder).bind(listTitle, listMeta)
+            is ListRows.Row.Filter -> (holder as FilterHolder).bind(row)
             is ListRows.Row.Empty -> (holder as EmptyHolder).bind(row.kind)
             is ListRows.Row.DoneHeader -> (holder as DoneHeaderHolder).bind(row)
             is ListRows.Row.Item -> (holder as ItemHolder).bind(row, row.item.id in pendingDoneIds)
+            is ListRows.Row.ShowMore -> Unit // the button is wired once in the holder
         }
     }
 
@@ -93,6 +105,36 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
         fun bind(title: String, meta: String) {
             binding.tvListTitle.text = title
             binding.tvListMeta.text = meta
+        }
+    }
+
+    private class FilterHolder(
+        private val binding: ItemListFilterChipsBinding,
+        private val host: DetailHost,
+    ) : RecyclerView.ViewHolder(binding.root) {
+
+        fun bind(row: ListRows.Row.Filter) {
+            val context = binding.root.context
+            binding.chipRow.removeAllViews()
+            val gap = context.resources.getDimensionPixelSize(R.dimen.list_text_gap)
+            val chips = ArrayList<Pair<String?, String>>()
+            chips.add(null to context.getString(R.string.lists_filter_all))
+            row.labels.forEach { chips.add(it to it) }
+            for ((label, text) in chips) {
+                val chip = TodayChips.newSelectableChip(context, text)
+                chip.maxLines = 1
+                chip.isSelected = if (label == null) row.selectedLabel == null else {
+                    label.equals(row.selectedLabel, ignoreCase = true)
+                }
+                chip.setOnClickListener { host.onFilterClick(label) }
+                binding.chipRow.addView(
+                    chip,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ).apply { marginEnd = gap },
+                )
+            }
         }
     }
 
@@ -127,6 +169,7 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
         fun bind(row: ListRows.Row.DoneHeader) {
             val context = binding.root.context
             binding.tvDoneHeader.text = context.getString(R.string.lists_done_header, row.count)
+            binding.btnClearDone.visibility = if (row.clearAllowed) View.VISIBLE else View.GONE
             val target = if (row.expanded) 180f else 0f
             val enabled = SystemMotion.isAnimationsEnabled(context)
             val duration = MotionPolicy.durationMs(MotionPolicy.TODAY_DURATION_MS, enabled)
@@ -139,6 +182,16 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
         }
     }
 
+    private class ShowMoreHolder(
+        binding: ItemListShowMoreBinding,
+        host: DetailHost,
+    ) : RecyclerView.ViewHolder(binding.root) {
+
+        init {
+            binding.btnShowMore.setOnClickListener { host.onShowMore() }
+        }
+    }
+
     private class ItemHolder(
         private val binding: ItemListItemBinding,
         private val host: DetailHost,
@@ -148,7 +201,10 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
 
         init {
             binding.itemRow.attachPressScale()
-            binding.itemRow.setOnClickListener { host.onItemClick(boundItem ?: return@setOnClickListener) }
+            binding.itemRow.setOnClickListener {
+                val item = boundItem ?: return@setOnClickListener
+                if (item.done) host.onCheckClick(item) else host.onItemClick(item)
+            }
             binding.itemRow.hapticLongClick { host.onItemClick(boundItem ?: return@hapticLongClick) }
         }
 
@@ -160,6 +216,13 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
             binding.tvItemTitle.text = item.title
             binding.tvItemNote.text = item.note
             binding.tvItemNote.visibility = if (item.note.isBlank()) View.GONE else View.VISIBLE
+            val labels = item.labels.filter { it.isNotBlank() }
+            if (labels.isEmpty()) {
+                binding.tvItemLabels.visibility = View.GONE
+            } else {
+                binding.tvItemLabels.visibility = View.VISIBLE
+                binding.tvItemLabels.text = labels.joinToString(" · ")
+            }
             binding.cbDone.isChecked = done
             binding.cbDone.contentDescription = context.getString(R.string.lists_item_check_cd, item.title)
             binding.cbDone.setOnClickListener { host.onCheckClick(item) }
@@ -234,6 +297,9 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
                 ListRows.DueKind.NONE -> Unit
             }
             if (row.unsynced) parts.add(context.getString(R.string.lists_item_cd_unsynced))
+            item.labels.filter { it.isNotBlank() }.forEach { label ->
+                parts.add(context.getString(R.string.lists_item_cd_label, label))
+            }
             binding.itemRow.contentDescription = parts.joinToString(", ")
             val label = context.getString(
                 if (done) R.string.lists_item_mark_open else R.string.lists_item_mark_done,
@@ -247,6 +313,21 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
                     true
                 },
             )
+            // A done row reopens on tap; give screen readers a separate action
+            // so the item sheet stays reachable. Open rows keep their usual
+            // tap-to-open behaviour and the extra action is removed.
+            ViewCompat.replaceAccessibilityAction(
+                binding.itemRow,
+                AccessibilityNodeInfoCompat.AccessibilityActionCompat(
+                    R.id.lists_action_open_item,
+                    context.getString(R.string.lists_item_open),
+                ),
+                null,
+                if (item.done) AccessibilityViewCommand { _, _ ->
+                    host.onItemClick(item)
+                    true
+                } else null,
+            )
         }
 
         private companion object {
@@ -257,9 +338,11 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
     private object Diff : DiffUtil.ItemCallback<ListRows.Row>() {
         override fun areItemsTheSame(old: ListRows.Row, new: ListRows.Row): Boolean = when {
             old is ListRows.Row.Header && new is ListRows.Row.Header -> true
+            old is ListRows.Row.Filter && new is ListRows.Row.Filter -> true
             old is ListRows.Row.Empty && new is ListRows.Row.Empty -> old.kind == new.kind
             old is ListRows.Row.DoneHeader && new is ListRows.Row.DoneHeader -> true
             old is ListRows.Row.Item && new is ListRows.Row.Item -> old.item.id == new.item.id
+            old is ListRows.Row.ShowMore && new is ListRows.Row.ShowMore -> true
             else -> false
         }
 
@@ -272,5 +355,7 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
         const val VIEW_EMPTY = 2
         const val VIEW_DONE_HEADER = 3
         const val VIEW_DONE_ITEM = 4
+        const val VIEW_FILTER = 5
+        const val VIEW_SHOW_MORE = 6
     }
 }

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Last line of a card group: rounded bottom with the shadow edge.
+     The surface colour is translucent, so every piece of a card group must stack the
+     same layers as today_panel (soft shadow, shadow, highlight, surface) or the
+     pieces come out in different shades. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/todayPanelShadowSoft" />
+            <corners
+                android:bottomLeftRadius="@dimen/radiusMedium"
+                android:bottomRightRadius="@dimen/radiusMedium" />
+        </shape>
+    </item>
+    <item android:bottom="1dp">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/todayPanelShadow" />
+            <corners
+                android:bottomLeftRadius="@dimen/radiusMedium"
+                android:bottomRightRadius="@dimen/radiusMedium" />
+        </shape>
+    </item>
+    <item android:bottom="3dp">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/todayPanelHighlight" />
+            <corners
+                android:bottomLeftRadius="@dimen/radiusMedium"
+                android:bottomRightRadius="@dimen/radiusMedium" />
+        </shape>
+    </item>
+    <item android:bottom="3dp">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/readableCard" />
+            <corners
+                android:bottomLeftRadius="@dimen/radiusMedium"
+                android:bottomRightRadius="@dimen/radiusMedium" />
+        </shape>
+    </item>
+</layer-list>

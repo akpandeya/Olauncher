@@ -374,9 +374,121 @@ class ListsTest {
         )
         assertEquals(3, result.added)
         assertEquals(
-            listOf("Eggs", "Butter", "Tea"),
+            listOf("Eggs", "Tea"),
             result.state.items.filter { it.created == 2_000L }.map { it.title },
         )
+        // The done "Butter" is revived rather than created a second time.
+        val revived = result.state.items.first { it.title == "Butter" }
+        assertEquals("i-done-butter", revived.id)
+        assertFalse(revived.done)
+    }
+
+    @Test
+    fun `addItem revives a matching done item keeping its content`() {
+        val done = syncedItem("i-done", localList.id, "Milk", dirty = setOf(ItemField.TITLE)).copy(
+            done = true,
+            doneAt = 900L,
+            note = "oat",
+            labels = listOf("Errand", "Town"),
+            dueDay = 20_600L,
+        )
+        val state = baseState(items = listOf(done))
+        val revived = Lists.addItem(state, localList.id, "  MILK \n ", 5_000L).items.single()
+        assertEquals("i-done", revived.id)
+        assertEquals("Milk", revived.title)
+        assertEquals("oat", revived.note)
+        assertEquals(listOf("Errand", "Town"), revived.labels)
+        assertEquals(20_600L, revived.dueDay)
+        assertFalse(revived.done)
+        assertNull(revived.doneAt)
+        assertEquals(5_000L, revived.updated)
+        assertEquals(done.serverId, revived.serverId)
+        assertEquals(setOf(ItemField.TITLE, ItemField.DONE), revived.dirtyFields)
+    }
+
+    @Test
+    fun `addItem applies a due day to a revived item and marks DUE dirty`() {
+        val done = syncedItem("i-done", localList.id, "rent").copy(
+            done = true,
+            doneAt = 5L,
+            dueDay = 100L,
+        )
+        val revived = Lists.addItem(baseState(items = listOf(done)), localList.id, "RENT", 7L, 20_700L)
+            .items.single()
+        assertEquals(20_700L, revived.dueDay)
+        assertEquals(setOf(ItemField.DONE, ItemField.DUE), revived.dirtyFields)
+        assertEquals(7L, revived.updated)
+    }
+
+    @Test
+    fun `addItem revives the most recently completed matching item`() {
+        fun done(id: String, at: Long) = syncedItem(id, localList.id, "tea").copy(done = true, doneAt = at)
+        val state = baseState(
+            items = listOf(done("i-old", 100L), done("i-new", 300L), done("i-mid", 200L)),
+        )
+        val revived = Lists.addItem(state, localList.id, "  tea ", 500L)
+        assertEquals("i-new", revived.items.first { !it.done }.id)
+        assertEquals(2, revived.items.count { it.done })
+    }
+
+    @Test
+    fun `only not-deleted done items of the same list are revived`() {
+        val local = localItem("i-local", localList.id, "Eggs").copy(done = true, doneAt = 1L)
+        val revived = Lists.addItem(
+            baseState(items = listOf(local)), localList.id, "eggs", 9L, dueDay = 20_700L,
+        ).items.single()
+        assertEquals(ItemField.ALL, revived.dirtyFields)
+        assertEquals(20_700L, revived.dueDay)
+        assertFalse(revived.done)
+
+        val deleted = local.copy(deleted = true)
+        val withDeleted = Lists.addItem(baseState(items = listOf(deleted)), localList.id, "eggs", 9L)
+        assertEquals(2, withDeleted.items.size)
+        assertTrue(withDeleted.items.first { it.id == "i-local" }.done)
+
+        val elsewhere = localItem("i-other", shopping.id, "Eggs").copy(done = true, doneAt = 1L)
+        val withOther = Lists.addItem(baseState(items = listOf(elsewhere)), localList.id, "eggs", 9L)
+        assertEquals(2, withOther.items.size)
+        assertTrue(withOther.items.first { it.id == "i-other" }.done)
+        assertEquals(localList.id, withOther.items.last().listId)
+    }
+
+    @Test
+    fun `addItem leaves open duplicate skipping to addMany`() {
+        val state = baseState(items = listOf(localItem("i-open", localList.id, "Milk")))
+        val added = Lists.addItem(state, localList.id, "MILK", 5L)
+        assertEquals(2, added.items.size)
+    }
+
+    @Test
+    fun `addMany revives done matches, counts them and skips the now-open title`() {
+        val done = syncedItem("i-done", localList.id, "Butter").copy(done = true, doneAt = 5L)
+        val state = baseState(items = listOf(done))
+        val result = Lists.addMany(
+            state,
+            localList.id,
+            listOf("butter", "  BUTTER ", "Tea"),
+            2_000L,
+            dueDay = 20_700L,
+        )
+        assertEquals(2, result.added)
+        assertEquals(2, result.state.items.size)
+        val revived = result.state.items.first { it.id == "i-done" }
+        assertFalse(revived.done)
+        assertNull(revived.doneAt)
+        assertEquals(20_700L, revived.dueDay)
+        assertEquals(setOf(ItemField.DONE, ItemField.DUE), revived.dirtyFields)
+        assertEquals(listOf("Tea"), result.state.items.filter { it.id != "i-done" }.map { it.title })
+    }
+
+    @Test
+    fun `addMany still skips an open duplicate when a done match exists`() {
+        val open = localItem("i-open", localList.id, "Milk")
+        val done = localItem("i-done", localList.id, "Milk").copy(done = true, doneAt = 5L)
+        val state = baseState(items = listOf(open, done))
+        val result = Lists.addMany(state, localList.id, listOf("MILK"), 2_000L)
+        assertEquals(0, result.added)
+        assertEquals(state, result.state)
     }
 
     @Test
