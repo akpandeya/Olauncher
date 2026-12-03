@@ -14,7 +14,6 @@ import app.olauncher.R
 import app.olauncher.databinding.DialogListItemBinding
 import app.olauncher.helper.AppScope
 import app.olauncher.helper.Haptics
-import app.olauncher.helper.Notes
 import app.olauncher.helper.OlDialog
 import app.olauncher.helper.UndoMessage
 import app.olauncher.helper.createDialog
@@ -23,9 +22,9 @@ import app.olauncher.helper.showPopupMenu
 import app.olauncher.lists.Lists
 import app.olauncher.lists.ListsStore
 import app.olauncher.lists.ListsSync
+import app.olauncher.lists.ListsText
 import app.olauncher.lists.TodoItem
 import app.olauncher.lists.TodoList
-import app.olauncher.ui.notes.AddNoteSheet
 import app.olauncher.ui.today.ImeInset
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
@@ -35,8 +34,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * The item edit sheet: title, note, due date with Clear, the list it belongs
- * to, Delete with undo and Save. Window and IME handling follow [AddNoteSheet]
- * so it behaves like the app's other bottom sheet.
+ * to, Delete with undo and Save, with the app's usual bottom-sheet window handling.
  */
 @android.annotation.SuppressLint("ResourceType") // text_colors_chip is a colour selector kept in drawable/
 object ListItemSheet {
@@ -75,7 +73,7 @@ object ListItemSheet {
             val today = LocalDate.now().toEpochDay()
             when {
                 due < today -> {
-                    b.tvDueValue.text = context.getString(R.string.lists_due_overdue, Notes.dateLabel(date).substringAfter(" "))
+                    b.tvDueValue.text = context.getString(R.string.lists_due_overdue, ListsText.dateLabel(date).substringAfter(" "))
                     b.tvDueValue.setBackgroundResource(R.drawable.list_chip_overdue)
                     b.tvDueValue.setTextColor(context.getColorFromAttr(R.attr.dangerColor))
                 }
@@ -84,7 +82,7 @@ object ListItemSheet {
                     b.tvDueValue.isSelected = true
                 }
                 due == today + 1 -> b.tvDueValue.text = context.getString(R.string.lists_due_tomorrow)
-                else -> b.tvDueValue.text = Notes.dateLabel(date)
+                else -> b.tvDueValue.text = ListsText.dateLabel(date)
             }
         }
 
@@ -134,7 +132,7 @@ object ListItemSheet {
         b.etItemTitle.setText(item.title)
         b.etItemNote.setText(item.note)
         b.rowDue.setOnClickListener {
-            AddNoteSheet.pickDate(context, dueDay?.let { LocalDate.ofEpochDay(it) }) { picked ->
+            ListDatePicker.pick(context, dueDay?.let { LocalDate.ofEpochDay(it) }) { picked ->
                 dueDay = picked?.toEpochDay()
                 renderDue()
             }
@@ -203,8 +201,8 @@ object ListItemSheet {
                 true
             } else keyCode == KeyEvent.KEYCODE_BACK
         }
-        // Same edge-to-edge window/IME handling as AddNoteSheet: the decor view
-        // reads the raw insets and the bottom-anchored window rides the keyboard.
+        // Edge-to-edge window/IME handling: the decor view reads the raw insets
+        // and the bottom-anchored window rides the keyboard.
         var imeShown = false
         dialog.window?.apply {
             setGravity(Gravity.BOTTOM)

@@ -31,7 +31,7 @@ interface HomeLookPrefs {
 
     var homeNotes: Boolean
 
-    /** Notes from `:n` as JSON (see Notes). */
+    /** Legacy notes JSON. The key stays for old backups; its value is cleared on app start. */
     var notesJson: String
 
     var intentionText: String

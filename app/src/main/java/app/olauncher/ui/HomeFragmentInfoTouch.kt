@@ -25,7 +25,7 @@ internal fun HomeFragment.initInfoLineTouchTargets() {
             if (line.visibility != View.VISIBLE || line.height <= 0) continue
             val extra = TouchTarget.extraPaddingPx(line.height, minPx)
             if (extra == 0) continue
-            // The note line and its suffix sit inside a row; bounds are in the parent's coordinates.
+            // The Lists line and its suffix sit inside a row; bounds are in the parent's coordinates.
             val holder = (line.parent as? View)?.takeIf { it !== parent }
             val dx = holder?.left ?: 0
             val dy = holder?.top ?: 0

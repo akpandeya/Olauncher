@@ -722,9 +722,8 @@
     <string name="shopping_row" tools:ignore="MissingTranslation">Add %1$d to Shopping: %2$s</string>
     <string name="shopping_added" tools:ignore="MissingTranslation">Added %1$d to Shopping</string>
     <string name="note_row" tools:ignore="MissingTranslation">Save note: %1$s</string>
-    <string name="note_saved" tools:ignore="MissingTranslation">Note saved</string>
 
-    <!-- Lists (replaces Notes): overview, detail, item sheet and capture -->
+    <!-- Lists: overview, detail, item sheet and capture -->
     <string name="lists_title" tools:ignore="MissingTranslation">Lists</string>
     <string name="lists_new" tools:ignore="MissingTranslation">New list</string>
     <string name="lists_rename" tools:ignore="MissingTranslation">Rename list</string>
@@ -732,7 +731,6 @@
     <string name="lists_leave" tools:ignore="MissingTranslation">Leave list</string>
     <string name="lists_name_hint" tools:ignore="MissingTranslation">List name</string>
     <string name="lists_more_options" tools:ignore="MissingTranslation">More options</string>
-    <string name="lists_old_notes" tools:ignore="MissingTranslation">Old notes</string>
     <string name="lists_back" tools:ignore="MissingTranslation">Back to lists</string>
     <string name="lists_all_done" tools:ignore="MissingTranslation">all done</string>
     <string name="lists_from_owner" tools:ignore="MissingTranslation">from %1$s</string>
@@ -821,17 +819,6 @@
     <string name="lists_added_to" tools:ignore="MissingTranslation">Added to %1$s</string>
     <string name="lists_added_inbox" tools:ignore="MissingTranslation">Add to Inbox: %1$s</string>
     <string name="note_home_line" tools:ignore="MissingTranslation">→ %1$s</string>
-    <string name="note_marked_done" tools:ignore="MissingTranslation">Note done</string>
-    <string name="notes_title" tools:ignore="MissingTranslation">Open notes</string>
-    <string name="note_pin" tools:ignore="MissingTranslation">Pin</string>
-    <string name="note_unpin" tools:ignore="MissingTranslation">Unpin</string>
-    <string name="note_tick_next" tools:ignore="MissingTranslation">Tick next item</string>
-    <string name="note_edited_today" tools:ignore="MissingTranslation">edited today</string>
-    <string name="note_edited_yesterday" tools:ignore="MissingTranslation">edited yesterday</string>
-    <string name="note_edited_on" tools:ignore="MissingTranslation">edited %1$s</string>
-    <string name="note_delete" tools:ignore="MissingTranslation">Delete</string>
-    <string name="notes_card_title" tools:ignore="MissingTranslation">Notes</string>
-    <string name="notes_add_hint" tools:ignore="MissingTranslation">Add note</string>
     <string name="note_home_more" tools:ignore="MissingTranslation">+%d more</string>
     <string name="home_notes" tools:ignore="MissingTranslation">Notes on home</string>
     <string name="event_no_calendar_app" tools:ignore="MissingTranslation">No calendar app to add the event</string>
@@ -928,43 +915,6 @@
     <!-- Today page, Bento layout -->
     <string name="intention_field_hint">Tap and write one line</string>
     <string name="weather_unavailable_hint">Weather is not available yet. Tap to try again.</string>
-    <string name="notes_card_next_dated" tools:ignore="MissingTranslation">Next: %1$s · %2$s</string>
-    <string name="notes_card_count_title">Notes · %1$d</string>
-    <string name="notes_card_empty">No notes yet</string>
-    <string name="notes_card_progress" tools:ignore="MissingTranslation">%1$d of %2$d done</string>
-    <string name="notes_card_add">+ Add note</string>
-    <string name="notes_search_hint" tools:ignore="MissingTranslation">Search notes</string>
-    <string name="notes_screen_count_line" tools:ignore="MissingTranslation">%1$d open · %2$d pinned</string>
-    <string name="notes_screen_pinned" tools:ignore="MissingTranslation">Pinned</string>
-    <string name="notes_screen_open" tools:ignore="MissingTranslation">Open</string>
-    <string name="notes_screen_empty" tools:ignore="MissingTranslation">No notes yet</string>
-    <string name="note_checklist_count" tools:ignore="MissingTranslation">%1$d of %2$d</string>
-    <string name="notes_screen_progress" tools:ignore="MissingTranslation">%1$d of %2$d done</string>
-    <string name="notes_screen_due" tools:ignore="MissingTranslation">Due</string>
-    <string name="note_add_title" tools:ignore="MissingTranslation">New note</string>
-    <string name="note_add_title_hint" tools:ignore="MissingTranslation">Title</string>
-    <string name="note_add_body_hint" tools:ignore="MissingTranslation">Body</string>
-    <string name="note_add_checklist" tools:ignore="MissingTranslation">Checklist</string>
-    <string name="note_add_checklist_sub" tools:ignore="MissingTranslation">Turns each line into an item</string>
-    <string name="note_add_remind" tools:ignore="MissingTranslation">Remind me on</string>
-    <string name="note_add_remind_none" tools:ignore="MissingTranslation">No date</string>
-    <string name="note_add_pin" tools:ignore="MissingTranslation">Pin to top</string>
-    <string name="note_add_hint" tools:ignore="MissingTranslation">Shortcut: type [] Shopping: milk, bread as the title and it becomes a checklist.</string>
-    <string name="note_add_needs_text" tools:ignore="MissingTranslation">Type a title first</string>
-    <string name="note_discard_title" tools:ignore="MissingTranslation">Discard note?</string>
-    <string name="note_discard_message" tools:ignore="MissingTranslation">What you typed will be lost.</string>
-    <string name="note_discard_action" tools:ignore="MissingTranslation">Discard</string>
-    <string name="note_delete_title" tools:ignore="MissingTranslation">Delete note?</string>
-    <string name="note_delete_message" tools:ignore="MissingTranslation">This note will be removed for good.</string>
-    <string name="note_view_back" tools:ignore="MissingTranslation">Back</string>
-    <string name="note_view_add_item" tools:ignore="MissingTranslation">+ Add item</string>
-    <string name="note_view_date" tools:ignore="MissingTranslation">Date</string>
-    <string name="note_view_move" tools:ignore="MissingTranslation">Move to list</string>
-    <string name="note_view_move_none" tools:ignore="MissingTranslation">No list</string>
-    <string name="note_view_no_lists" tools:ignore="MissingTranslation">No lists yet</string>
-    <string name="note_view_done" tools:ignore="MissingTranslation">Done</string>
-    <string name="note_view_delete" tools:ignore="MissingTranslation">Delete note</string>
-    <string name="notes_search_empty" tools:ignore="MissingTranslation">No matching notes</string>
     <string name="saved_card_title">Saved for later · %1$d</string>
     <string name="saved_card_open">Open</string>
     <string name="saved_card_empty">Nothing saved yet</string>

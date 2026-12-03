@@ -4,6 +4,7 @@ import app.olauncher.data.AppModel
 import app.olauncher.data.Constants
 import app.olauncher.data.ProfileChoice
 import app.olauncher.data.ProfileSwitch
+import app.olauncher.lists.ListsText
 
 /** Everything one drawer search needs. Context-free: strings and row providers come in as values and lambdas. */
 class DrawerSearchInput(
@@ -166,11 +167,11 @@ object DrawerSearch {
                     }
                 )
             }
-            // Handled by their own features.
-            is DrawerCommand.Note -> when (val parsed = Notes.parse(command.args, input.nowZoned())) {
-                is Notes.Parsed.Error -> rows.add(errorRow(input.cantReadRowText(parsed.token)))
-                is Notes.Parsed.Ok -> if (parsed.text.isNotEmpty()) {
-                    val label = parsed.showFrom?.let { Notes.dateLabel(it) }
+            // `:n` captures into Lists.
+            is DrawerCommand.Note -> when (val parsed = ListsText.parse(command.args, input.nowZoned())) {
+                is ListsText.Parsed.Error -> rows.add(errorRow(input.cantReadRowText(parsed.token)))
+                is ListsText.Parsed.Ok -> if (parsed.text.isNotEmpty()) {
+                    val label = parsed.showFrom?.let { ListsText.dateLabel(it) }
                     val rowText = input.noteRowText(parsed.text) + label?.let { " · $it" }.orEmpty()
                     rows.add(AppModel.Result(rowText, AppModel.Result.Action.SaveNote(parsed.text, parsed.showFrom)))
                 }

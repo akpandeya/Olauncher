@@ -77,7 +77,7 @@
     <dimen name="settings_content_padding_vertical">64dp</dimen>
     <dimen name="settings_scroll_padding_horizontal">0dp</dimen>
 
-    <!-- Lists (replaces Notes) -->
+    <!-- Lists -->
     <dimen name="list_page_padding_horizontal">24dp</dimen>
     <dimen name="list_page_padding_top">56dp</dimen>
     <dimen name="list_card_gap">10dp</dimen>

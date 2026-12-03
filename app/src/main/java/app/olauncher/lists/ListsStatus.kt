@@ -1,6 +1,5 @@
 package app.olauncher.lists
 
-import app.olauncher.helper.Notes
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -94,7 +93,7 @@ object ListsStatus {
         return if (then.toLocalDate() == today) {
             format.todayAt(then.format(TIME))
         } else {
-            Notes.dateLabel(then.toLocalDate())
+            ListsText.dateLabel(then.toLocalDate())
         }
     }
 

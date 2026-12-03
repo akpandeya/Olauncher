@@ -223,6 +223,25 @@ class ProfileSettingsTest {
     }
 
     @Test
+    fun `a stored profile still listing the removed notes card loads and applies`() {
+        // The notes card and its data are gone (replaced by Lists), but a stored
+        // profile may still name it. The key stays known so the profile loads and
+        // every other card keeps its stored choice.
+        val json = BuiltInProfiles.focusSettings.toJson()
+            .put("todayCards", org.json.JSONArray(listOf("notes", "weather")))
+        val settings = ProfileSettings.fromJson(json)
+        assertEquals(setOf("notes", "weather"), settings.todayCards)
+
+        val t = FakeTarget()
+        settings.apply(t)
+        assertTrue(t.cards.getValue("notes"))
+        assertTrue(t.cards.getValue("weather"))
+        assertFalse(t.cards.getValue("saved"))
+        // Round trip: the stored key survives a re-save.
+        assertEquals(settings, ProfileSettings.fromJson(JSONObject(settings.toJson().toString())))
+    }
+
+    @Test
     fun `a stored profile still listing the removed words card loads and applies`() {
         // "words" was a Today card until its screens moved to the web app (#835,
         // task 06); a stored profile may still list it. The key stays known, so

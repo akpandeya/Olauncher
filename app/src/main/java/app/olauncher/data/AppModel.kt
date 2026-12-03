@@ -70,9 +70,9 @@ sealed class AppModel : Comparable<AppModel> {
             data object Error : Action
             /** Tap switches to the profile [profileId] (`:p`). */
             data class SwitchProfile(val profileId: String, val name: String) : Action
-            /** Tap saves an open note (`:n`). */
+            /** Tap captures a note into the Lists Inbox (`:n`). */
             data class SaveNote(val text: String, val showFrom: java.time.LocalDate? = null) : Action
-            /** Tap adds [items] to the Shopping checklist note (`:s`). */
+            /** Tap adds [items] to the Shopping list (`:s`). */
             data class AddShopping(val items: List<String>) : Action
             /** Tap opens the list named [name] (`:l`), or the Lists overview when blank. */
             data class OpenList(val name: String) : Action

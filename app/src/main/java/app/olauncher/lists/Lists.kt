@@ -88,7 +88,7 @@ data class ListsState(
     val failed: List<String> = emptyList(),
 )
 
-/** JSON codec for [ListsState], same approach as the notes codec in `helper/Notes.kt`. */
+/** JSON codec for [ListsState]. */
 object ListsCodec {
 
     /** Full lossless encoding of [state]; every field round trips. */

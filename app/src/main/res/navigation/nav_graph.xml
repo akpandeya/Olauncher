@@ -135,13 +135,6 @@
             app:enterAnim="@animator/drawer_enter"
             app:popExitAnim="@animator/drawer_exit" />
         <action
-            android:id="@+id/action_todayFragment_to_notesFragment"
-            app:destination="@id/notesFragment"
-            app:enterAnim="@animator/fade_enter"
-            app:exitAnim="@animator/fade_exit"
-            app:popEnterAnim="@animator/fade_enter"
-            app:popExitAnim="@animator/fade_exit" />
-        <action
             android:id="@+id/action_todayFragment_to_listsFragment"
             app:destination="@id/listsFragment"
             app:enterAnim="@animator/fade_enter"
@@ -150,8 +143,8 @@
             app:popExitAnim="@animator/fade_exit" />
     </fragment>
 
-    <!-- Lists (replaces Notes): the overview of every list. The optional listId
-         opens that list's detail directly (used by the `:l` drawer command). -->
+    <!-- Lists: the overview of every list. The optional listId opens that
+         list's detail directly (used by the `:l` drawer command). -->
     <fragment
         android:id="@+id/listsFragment"
         android:name="app.olauncher.ui.lists.ListsFragment"
@@ -165,13 +158,6 @@
         <action
             android:id="@+id/action_listsFragment_to_listDetailFragment"
             app:destination="@id/listDetailFragment"
-            app:enterAnim="@animator/fade_enter"
-            app:exitAnim="@animator/fade_exit"
-            app:popEnterAnim="@animator/fade_enter"
-            app:popExitAnim="@animator/fade_exit" />
-        <action
-            android:id="@+id/action_listsFragment_to_notesFragment"
-            app:destination="@id/notesFragment"
             app:enterAnim="@animator/fade_enter"
             app:exitAnim="@animator/fade_exit"
             app:popEnterAnim="@animator/fade_enter"
@@ -191,26 +177,6 @@
             app:argType="boolean"
             android:defaultValue="false" />
     </fragment>
-
-    <fragment
-        android:id="@+id/notesFragment"
-        android:name="app.olauncher.ui.notes.NotesFragment"
-        android:label="NotesFragment"
-        tools:layout="@layout/fragment_notes">
-        <action
-            android:id="@+id/action_notesFragment_to_noteViewFragment"
-            app:destination="@id/noteViewFragment"
-            app:enterAnim="@animator/fade_enter"
-            app:exitAnim="@animator/fade_exit"
-            app:popEnterAnim="@animator/fade_enter"
-            app:popExitAnim="@animator/fade_exit" />
-    </fragment>
-
-    <fragment
-        android:id="@+id/noteViewFragment"
-        android:name="app.olauncher.ui.notes.NoteViewFragment"
-        android:label="NoteViewFragment"
-        tools:layout="@layout/fragment_note_view" />
 
     <fragment
         android:id="@+id/privacyFragment"
