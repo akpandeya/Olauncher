@@ -148,6 +148,8 @@ object SettingsCatalog {
         primaryId = R.id.homeNextEventValue, layoutId = R.id.homeNextEventLayout, titleId = R.id.homeNextEventTitle, valueId = R.id.homeNextEventValue),
     row(key = "homeNotesValue", sectionKey = SettingsSections.KEY_HOME, titleRes = R.string.home_notes, type = SettingsRowType.TOGGLE,
         primaryId = R.id.homeNotesValue, layoutId = R.id.homeNotesLayout, titleId = R.id.homeNotesTitle, valueId = R.id.homeNotesValue),
+    row(key = "homeListsChoice", sectionKey = SettingsSections.KEY_HOME, titleRes = R.string.home_lists_choice, type = SettingsRowType.CHOICE,
+        primaryId = R.id.homeListsChoice, layoutId = R.id.homeListsChoiceLayout, titleId = R.id.homeListsChoiceTitle, valueId = R.id.homeListsChoice),
     row(key = "alignment", sectionKey = SettingsSections.KEY_HOME, titleRes = R.string.home_layout_alignment, type = SettingsRowType.CHOICE,
         primaryId = R.id.alignment, valueId = R.id.alignment),
     row(key = "swapSides", sectionKey = SettingsSections.KEY_HOME, titleRes = R.string.swap_sides, type = SettingsRowType.ACTION,

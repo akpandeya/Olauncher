@@ -163,6 +163,9 @@ class SettingsSectionsResourceTest {
             ) -
             setOf(
                 "askAiConversations", "askAiConversationsLayout", "askAiConversationsTitle",
+            ) -
+            setOf(
+                "homeListsChoice", "homeListsChoiceLayout", "homeListsChoiceTitle",
             )
         assertTrue("Ids added to Settings: $added", added.isEmpty())
     }

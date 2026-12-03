@@ -179,30 +179,13 @@
                 android:gravity="center_vertical"
                 android:minHeight="@dimen/home_info_min_height"
                 style="@style/TextDefault"
-                android:layout_width="0dp"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:paddingHorizontal="3dp"
                 android:textSize="@dimen/date_size"
-                tools:text="→ call Mama back" />
-
-            <TextView
-                android:id="@+id/noteMore"
-                android:letterSpacing="0.02"
-                android:textColor="@drawable/text_colors_light"
-                android:gravity="center_vertical"
-                android:minHeight="@dimen/home_info_min_height"
-                style="@style/TextDefault"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:maxLines="1"
-                android:paddingHorizontal="3dp"
-                android:textSize="@dimen/date_size"
-                android:visibility="gone"
-                tools:text="+2 more"
-                tools:visibility="visible" />
+                tools:text="→ Shopping 4" />
         </LinearLayout>
 
         <TextView

@@ -827,9 +827,16 @@
     <string name="command_help_list" tools:ignore="MissingTranslation">Lists: :l Groceries</string>
     <string name="lists_added_to" tools:ignore="MissingTranslation">Added to %1$s</string>
     <string name="lists_added_inbox" tools:ignore="MissingTranslation">Add to Inbox: %1$s</string>
-    <string name="note_home_line" tools:ignore="MissingTranslation">→ %1$s</string>
-    <string name="note_home_more" tools:ignore="MissingTranslation">+%d more</string>
-    <string name="home_notes" tools:ignore="MissingTranslation">Notes on home</string>
+    <string name="home_lists_line" tools:ignore="MissingTranslation">→ %1$s</string>
+    <string name="home_lists_line_count" tools:ignore="MissingTranslation">→ %1$s %2$d</string>
+    <plurals name="home_lists_line_count_cd" tools:ignore="MissingTranslation">
+        <item quantity="one">List %1$s, %2$d open item</item>
+        <item quantity="other">List %1$s, %2$d open items</item>
+    </plurals>
+    <string name="home_lists_line_empty_cd" tools:ignore="MissingTranslation">List %1$s, no open items</string>
+    <string name="home_lists_choice" tools:ignore="MissingTranslation">List on home screen</string>
+    <string name="home_lists_no_lists" tools:ignore="MissingTranslation">No lists to choose from yet</string>
+    <string name="home_notes" tools:ignore="MissingTranslation">Lists line on home</string>
     <string name="event_no_calendar_app" tools:ignore="MissingTranslation">No calendar app to add the event</string>
     <string name="command_help_timer" tools:ignore="MissingTranslation">Timer: :t 10 tea</string>
     <string name="command_help_alarm" tools:ignore="MissingTranslation">Alarm: :a 7:30 wake up</string>

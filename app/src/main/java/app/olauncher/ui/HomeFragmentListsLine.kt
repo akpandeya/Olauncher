@@ -1,28 +1,24 @@
 package app.olauncher.ui
 
+import androidx.core.os.bundleOf
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
-import java.time.LocalDate
 import app.olauncher.R
-import app.olauncher.helper.AppScope
-import app.olauncher.helper.UndoMessage
-import app.olauncher.lists.Lists
+import app.olauncher.lists.HomeListsLine
 import app.olauncher.lists.ListsStore
-import app.olauncher.lists.applyListsUpdate
-import app.olauncher.ui.today.cards.ListsCardLines
+import app.olauncher.ui.lists.ListsFragment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val TAG = "HomeFragmentListsLine"
-
 private fun HomeFragment.listsStore() = ListsStore(requireContext())
 
 /**
- * Shows the next open Inbox item (first due, else first undated) as one line, or a
- * Lists hint when the Inbox is empty so the line still opens the Lists screen.
- * Hidden while the home Notes setting is off. The store is read off the main thread.
+ * Shows one chosen list, Shopping by default, with its own open item count.
+ * Hidden while the home Lists-line setting is off. The store is read off the
+ * main thread; a missing or deleted choice only falls back in memory, so a
+ * later sync can bring the chosen list back.
  */
 internal fun HomeFragment.populateListsLine() {
     if (_binding == null) return
@@ -31,47 +27,52 @@ internal fun HomeFragment.populateListsLine() {
         return
     }
     val store = listsStore()
+    val chosenId = prefs.homeListsId
     noteLineJob?.cancel()
     noteLineJob = viewLifecycleOwner.lifecycleScope.launch {
         val state = withContext(Dispatchers.IO) { store.read() }
         if (_binding == null) return@launch
-        val lines = ListsCardLines.select(state, LocalDate.now())
-        val item = lines.home
-        val text = getString(R.string.note_home_line, item?.title ?: getString(R.string.lists_title))
-        // Skip unchanged text: the line is a live region and would be re-announced every second.
+        val line = HomeListsLine.select(state, chosenId, getString(R.string.lists_title))
+        val text = line.text(
+            withCount = { title, count -> getString(R.string.home_lists_line_count, title, count) },
+            plain = { title -> getString(R.string.home_lists_line, title) },
+        )
+        val spoken = line.spoken(
+            withCount = { title, count ->
+                resources.getQuantityString(R.plurals.home_lists_line_count_cd, count, title, count)
+            },
+            noOpen = { title -> getString(R.string.home_lists_line_empty_cd, title) },
+        )
+        // The line is a live region: writing unchanged text or description would
+        // make TalkBack re-announce it on every refresh.
         if (binding.noteLine.text.toString() != text) binding.noteLine.text = text
-        val more = ListsCardLines.moreText((lines.inboxOpenCount - 1).coerceAtLeast(0), getString(R.string.note_home_more))
-        binding.noteMore.text = more
-        binding.noteMore.isVisible = item != null && more != null
+        if (binding.noteLine.contentDescription?.toString() != spoken) {
+            binding.noteLine.contentDescription = spoken
+        }
         binding.noteRow.isVisible = true
     }
 }
 
-/** Tap on the line: tick the shown Inbox item with Undo, or open Lists when there is none. */
-internal fun HomeFragment.markTopListsItemDone() {
+/** Tap on the line: open its list detail directly, or the Lists screen when there is no list. */
+internal fun HomeFragment.openChosenList() {
+    if (_binding == null) return
     val store = listsStore()
-    val appContext = requireContext().applicationContext
+    val chosenId = prefs.homeListsId
     viewLifecycleOwner.lifecycleScope.launch {
         val state = withContext(Dispatchers.IO) { store.read() }
-        val item = ListsCardLines.select(state, LocalDate.now()).home
-        if (item == null) {
+        if (_binding == null) return@launch
+        val line = HomeListsLine.select(state, chosenId, getString(R.string.lists_title))
+        if (line.listId == null) {
             openLists()
             return@launch
         }
-        val ticked = withContext(Dispatchers.IO) {
-            applyListsUpdate(store, appContext, TAG) { s ->
-                Lists.markDoneOnce(s, item.id, System.currentTimeMillis())
-            }
-        }
-        if (!ticked) return@launch
-        populateListsLine()
-        UndoMessage.show(activity, getString(R.string.lists_undo_item_done)) {
-            AppScope.scope.launch {
-                applyListsUpdate(store, appContext, TAG) { s ->
-                    Lists.undoDoneOnce(s, item.id, System.currentTimeMillis())
-                }
-                withContext(Dispatchers.Main) { populateListsLine() }
-            }
+        try {
+            findNavController().navigate(
+                R.id.action_mainFragment_to_listDetailFragment,
+                bundleOf(ListsFragment.ARG_LIST_ID to line.listId),
+            )
+        } catch (e: Exception) {
+            android.util.Log.w("HomeFragment", "openChosenList failed", e)
         }
     }
 }

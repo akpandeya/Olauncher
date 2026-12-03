@@ -22,7 +22,6 @@ import app.olauncher.lists.TodoItem
 import app.olauncher.lists.applyListsUpdate
 import app.olauncher.ui.today.TodayCard
 import java.time.LocalDate
-import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -31,23 +30,21 @@ import kotlinx.coroutines.withContext
 private const val TAG = "ListsCard"
 
 /**
- * Pure selection for the Today Lists card and the home Lists line. The Inbox
- * supplies the soonest open items (overdue or due today, then undated); a
- * separate open count comes from the Shopping list. All dates are compared
- * against the [LocalDate] passed in, never against the clock, so this is unit
- * testable.
+ * Pure selection for the Today Lists card. The Inbox supplies the soonest open
+ * items (overdue or due today); a separate open count comes from the Shopping
+ * list. All dates are compared against the [LocalDate] passed in, never against
+ * the clock, so this is unit testable. The home screen's one line uses
+ * [app.olauncher.lists.HomeListsLine] instead.
  */
 object ListsCardLines {
 
     /** How many Inbox items the card lists. */
     const val MAX_DUE = 3
 
-    /** [due] are the card rows; [home] is the one item the home line shows; [inboxOpenCount] is every open Inbox item. */
+    /** [due] are the card rows; [shoppingCount] is the Shopping open count. */
     data class Lines(
         val due: List<TodoItem>,
-        val home: TodoItem?,
         val shoppingCount: Int,
-        val inboxOpenCount: Int,
     ) {
         val hasContent: Boolean get() = due.isNotEmpty() || shoppingCount > 0
     }
@@ -63,25 +60,16 @@ object ListsCardLines {
         val due = open
             .filter { it.dueDay?.let { due -> due <= day } == true }
             .sortedWith(compareBy({ it.dueDay }, { it.created }, { it.id }))
-        val undated = open
-            .filter { it.dueDay == null }
-            .sortedWith(compareBy({ it.created }, { it.id }))
         val shopping = Lists.findListByTitle(state, Lists.SHOPPING_TITLE)
         val shoppingCount = if (shopping == null) 0 else Lists.openCount(state, shopping.id)
         return Lines(
             due = due.take(MAX_DUE),
-            home = due.firstOrNull() ?: undated.firstOrNull(),
             shoppingCount = shoppingCount,
-            inboxOpenCount = open.size,
         )
     }
 
     /** Same as [select]; lets callers read `ListsCardLines(state, today)`. */
     operator fun invoke(state: ListsState, today: LocalDate): Lines = select(state, today)
-
-    /** "+2 more" for the home line, built from [format]; null when nothing is hidden. */
-    fun moreText(count: Int, format: String): String? =
-        if (count > 0) String.format(Locale.ROOT, format, count) else null
 }
 
 /** The open Inbox items due now and the Shopping open count; hidden when it has neither. */

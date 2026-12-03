@@ -150,6 +150,9 @@
     <item name="holdNotificationsTitle" type="id" />
     <item name="homeAppsNum" type="id" />
     <item name="homeDarkness" type="id" />
+    <item name="homeListsChoice" type="id" />
+    <item name="homeListsChoiceLayout" type="id" />
+    <item name="homeListsChoiceTitle" type="id" />
     <item name="homeNextEventLayout" type="id" />
     <item name="homeNextEventTitle" type="id" />
     <item name="homeNextEventValue" type="id" />

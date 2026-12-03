@@ -7,6 +7,7 @@ import app.olauncher.helper.MusicPulse
 import app.olauncher.helper.WeatherIconStyle
 import app.olauncher.data.Prefs.Companion.BATTERY_MODE
 import app.olauncher.data.Prefs.Companion.LISTS_LAST_SYNC
+import app.olauncher.data.Prefs.Companion.HOME_LISTS_ID
 import app.olauncher.data.Prefs.Companion.VIKUNJA_BASE_URL
 import app.olauncher.data.Prefs.Companion.VIKUNJA_LAPSED
 import app.olauncher.data.Prefs.Companion.BATTERY_MODE_AUTO
@@ -30,6 +31,9 @@ interface HomeLookPrefs {
     var homeNextEvent: Boolean
 
     var homeNotes: Boolean
+
+    /** Local id of the list on the home line; empty means no choice yet. */
+    var homeListsId: String
 
     /** Legacy notes JSON. The key stays for old backups; its value is cleared on app start. */
     var notesJson: String
@@ -148,6 +152,10 @@ internal class HomeLookPrefsStore(private val prefs: SharedPreferences) : HomeLo
     override var homeNotes: Boolean
         get() = prefs.getBoolean(HOME_NOTES, true)
         set(value) = prefs.edit { putBoolean(HOME_NOTES, value).apply() }
+
+    override var homeListsId: String
+        get() = prefs.getString(HOME_LISTS_ID, "").orEmpty()
+        set(value) = prefs.edit { putString(HOME_LISTS_ID, value).apply() }
 
     override var notesJson: String
         get() = prefs.getString(NOTES_JSON, "").orEmpty()

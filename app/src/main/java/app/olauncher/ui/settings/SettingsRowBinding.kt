@@ -121,6 +121,7 @@ internal fun SettingsFragment.populateAllRows() {
     populateContextLine()
     populateHomeNextEvent()
     populateHomeNotes()
+    populateHomeListsChoice()
     populateSearchEngine()
     populateSwipeApps()
     populateTodayCards()

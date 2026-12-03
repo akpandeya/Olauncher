@@ -1,6 +1,8 @@
 package app.olauncher.ui.settings
 
 import app.olauncher.helper.createChoiceDialog
+import app.olauncher.lists.HomeListsLine
+import app.olauncher.lists.ListsStore
 import app.olauncher.ui.*
 import app.olauncher.ui.SettingsFragment
 import android.app.TimePickerDialog
@@ -350,6 +352,42 @@ internal fun SettingsFragment.toggleHomeNotes() {
 
 internal fun SettingsFragment.populateHomeNotes() {
     binding.homeNotesValue.text = getString(if (prefs.homeNotes) R.string.on else R.string.off)
+}
+
+/** The value is the effective list, including the fallback when the stored choice is gone. */
+internal fun SettingsFragment.populateHomeListsChoice() {
+    homeListsChoiceJob?.cancel()
+    homeListsChoiceJob = viewLifecycleOwner.lifecycleScope.launch {
+        val store = ListsStore(requireContext())
+        val state = withContext(Dispatchers.IO) { store.read() }
+        if (_binding == null) return@launch
+        binding.homeListsChoice.text =
+            HomeListsLine.select(state, prefs.homeListsId, getString(R.string.lists_title)).title
+    }
+}
+
+/** Picks the list for the home line. A missing choice is never written back on fallback. */
+internal fun SettingsFragment.showHomeListsChoiceDialog() {
+    viewLifecycleOwner.lifecycleScope.launch {
+        val store = ListsStore(requireContext())
+        val state = withContext(Dispatchers.IO) { store.read() }
+        if (_binding == null) return@launch
+        val choices = HomeListsLine.choices(state)
+        if (choices.isEmpty()) {
+            requireContext().showToast(R.string.home_lists_no_lists)
+            return@launch
+        }
+        val effective = HomeListsLine.select(state, prefs.homeListsId, getString(R.string.lists_title))
+        val checked = choices.indexOfFirst { it.listId == effective.listId }
+        requireContext().createChoiceDialog(
+            title = R.string.home_lists_choice,
+            items = choices.map { it.label },
+            checkedIndex = checked,
+        ) { index ->
+            prefs.homeListsId = choices[index].listId
+            populateHomeListsChoice()
+        }.showRespectingStatusBar()
+    }
 }
 
 internal fun SettingsFragment.populateHomeNextEvent() {

@@ -87,6 +87,7 @@ import app.olauncher.ui.settings.toggleSwipeRight
 import app.olauncher.ui.today.cards.NextUpCard
 import app.olauncher.wellbeing.HealthRepository
 import app.olauncher.wellbeing.NotificationPermission
+import kotlinx.coroutines.Job
 
 class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListener, SettingsRowsHost {
 
@@ -97,6 +98,8 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
     internal val binding get() = _binding!!
     internal var rowsAdapter: SettingsRowsAdapter? = null
     internal var dialog: AlertDialog? = null
+    /** Latest read for the home-list choice row; every populate supersedes the last. */
+    internal var homeListsChoiceJob: Job? = null
 
     /** Calendar id and name pairs for the profile schedule screens; read once, off the main thread. */
     internal var profileCalendars: List<Pair<Long, String>>? = null
