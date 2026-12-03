@@ -126,13 +126,25 @@ class ListDetailFragment : BaseFragment(), DetailHost {
             binding.composer.updatePadding(
                 bottom = ImeInset.pinnedBottomPadding(imeVisible, imeBottom, navBottom + (16 * density).toInt()),
             )
+            val bars = insets.getInsets(WindowInsets.Type.systemBars())
+            val cutout = insets.getInsets(WindowInsets.Type.displayCutout())
+            val horizontal = DetailTopInset.horizontal(
+                // Matches the 12dp base in fragment_list_detail.xml.
+                basePaddingPx = (12 * density).toInt(),
+                barsLeftPx = bars.left,
+                cutoutLeftPx = cutout.left,
+                barsRightPx = bars.right,
+                cutoutRightPx = cutout.right,
+            )
             // Prefs.showStatusBar may hide the bar (zero inset); a cutout can
             // still occupy the top edge in landscape, so take the larger one.
             binding.backBar.updatePadding(
+                left = horizontal.left,
                 top = DetailTopInset.top(
                     insets.getInsets(WindowInsets.Type.statusBars()).top,
-                    insets.getInsets(WindowInsets.Type.displayCutout()).top,
+                    cutout.top,
                 ),
+                right = horizontal.right,
             )
             syncItemsBottomPadding()
             insets

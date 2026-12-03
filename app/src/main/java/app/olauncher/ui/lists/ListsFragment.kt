@@ -118,10 +118,10 @@ class ListsFragment : BaseFragment(), OverviewHost {
     /** Opens the list the fragment was started with, once it exists. */
     private fun consumeListArg() {
         val id = arguments?.getString(ARG_LIST_ID) ?: return
-        // Consume it on both the Fragment and its nav entry: returning here, or
-        // recreating this screen while detail is open, must not reopen detail.
+        // Consume it on the Fragment: returning here, or recreating this screen
+        // while detail is open, must not reopen detail. The nav entry's
+        // arguments are a copy, so changing them cannot consume the argument.
         arguments?.remove(ARG_LIST_ID)
-        findNavController().currentBackStackEntry?.arguments?.remove(ARG_LIST_ID)
         if (state.lists.none { it.id == id && !it.deleted }) return
         openList(id)
     }

@@ -59,6 +59,7 @@ class DetailBackLayoutResourceTest {
         assertTrue("${back.getAttribute("android:minHeight")} too short", dp(back.getAttribute("android:minHeight")) >= 56)
         assertTrue("${back.getAttribute("android:minWidth")} too narrow", dp(back.getAttribute("android:minWidth")) >= 96)
         assertEquals("@string/lists_back", back.getAttribute("android:contentDescription"))
+        assertEquals("@id/rvItems", back.getAttribute("android:accessibilityTraversalBefore"))
         assertEquals("?attr/selectableItemBackground", back.getAttribute("android:background"))
         assertEquals("true", back.getAttribute("android:focusable"))
         assertTrue("arrow must stay inside the target", childElements(back).any {
@@ -67,6 +68,18 @@ class DetailBackLayoutResourceTest {
         assertTrue("label must stay inside the target", childElements(back).any {
             it.tagName == "TextView" && it.getAttribute("android:text") == "@string/lists_title"
         })
+    }
+
+    @Test
+    fun `the clickable bar is not a screen-reader stop but the button is`() {
+        val root = document("src/main/res/layout/fragment_list_detail.xml").documentElement
+        val bar = childElements(root).first {
+            it.getAttribute("android:id").substringAfterLast("/") == "backBar"
+        }
+        assertEquals("no", bar.getAttribute("android:importantForAccessibility"))
+        val back = byId(bar, "btnBack") ?: error("btnBack missing from the pinned row")
+        assertEquals("@string/lists_back", back.getAttribute("android:contentDescription"))
+        assertEquals("@id/rvItems", back.getAttribute("android:accessibilityTraversalBefore"))
     }
 
     @Test
@@ -93,6 +106,17 @@ class DetailBackLayoutResourceTest {
         assertTrue(source.contains("b.rvItems.updatePadding(top = bar.height)"))
         // The keyboard/nav-bar behaviour must survive the added top inset.
         assertTrue(source.contains("ImeInset.pinnedBottomPadding("))
+    }
+
+    @Test
+    fun `side system bars and cutouts widen the pinned bar, never the item list`() {
+        val source = resolveFile("src/main/java/app/olauncher/ui/lists/ListDetailFragment.kt").readText()
+        assertTrue(source.contains("WindowInsets.Type.systemBars()"))
+        assertTrue(source.contains("DetailTopInset.horizontal("))
+        assertTrue(source.contains("left = horizontal.left"))
+        assertTrue(source.contains("right = horizontal.right"))
+        assertFalse("the item list keeps its own padding", source.contains("b.rvItems.updatePadding(left ="))
+        assertFalse("the item list keeps its own padding", source.contains("b.rvItems.updatePadding(right ="))
     }
 
 }

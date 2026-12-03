@@ -61,7 +61,6 @@ class HomeListsNavResourceTest {
         val lists = source("src/main/java/app/olauncher/ui/lists/ListsFragment.kt")
         assertTrue(lists.contains("R.id.action_listsFragment_to_listDetailFragment"))
         assertTrue(lists.contains("arguments?.remove(ARG_LIST_ID)"))
-        assertTrue(lists.contains("currentBackStackEntry?.arguments?.remove(ARG_LIST_ID)"))
         assertTrue(
             "the argument must be consumed before it can open detail",
             lists.indexOf("arguments?.remove(ARG_LIST_ID)") < lists.indexOf("openList(id)"),

@@ -21,14 +21,16 @@
         android:scrollbars="none" />
 
     <!-- Pinned above the recycler, never one of its rows. The insets listener
-         adds the status bar / cutout height as top padding, so this opaque row
-         covers the system bar as well as any list content scrolling beneath. -->
+         adds the status bar / cutout height as top padding and side system bars
+         / cutouts as horizontal padding, so this opaque row clears the system
+         edges as well as any list content scrolling beneath. -->
     <LinearLayout
         android:id="@+id/backBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="?attr/todayScrimColor"
         android:clickable="true"
+        android:importantForAccessibility="no"
         android:orientation="vertical"
         android:paddingHorizontal="12dp">
 
@@ -36,6 +38,7 @@
             android:id="@+id/btnBack"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:accessibilityTraversalBefore="@id/rvItems"
             android:background="?attr/selectableItemBackground"
             android:contentDescription="@string/lists_back"
             android:focusable="true"
