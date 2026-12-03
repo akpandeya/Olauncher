@@ -27,6 +27,26 @@ class HomeReturnPolicyTest {
     }
 
     @Test
+    fun `keeps the screen while the connect dialog is showing`() {
+        assertFalse(HomeReturnPolicy.shouldPopToHome(
+            isOnHome = false,
+            privateSpaceToggling = false,
+            awaitingActivityResult = false,
+            connectDialogShowing = true,
+        ))
+    }
+
+    @Test
+    fun `pops again once the connect dialog has closed`() {
+        assertTrue(HomeReturnPolicy.shouldPopToHome(
+            isOnHome = false,
+            privateSpaceToggling = false,
+            awaitingActivityResult = false,
+            connectDialogShowing = false,
+        ))
+    }
+
+    @Test
     fun `widget setup survives intermediate resume and allows home after completion or cancel`() {
         assertFalse(HomeReturnPolicy.shouldPopToHome(
             isOnHome = false,

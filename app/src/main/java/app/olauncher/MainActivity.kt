@@ -114,6 +114,20 @@ class MainActivity : AppCompatActivity() {
     private var profileReceiver: BroadcastReceiver? = null
     private var launcherAppsCallback: LauncherApps.Callback? = null
     private var messageDialog: OlDialog? = null
+
+    // The Lists "Connect to sync" dialog registers a dismiss action here while it is up.
+    // Leaving the launcher (onStop/onUserLeaveHint) must not pop to home then: the pop would
+    // destroy the Lists fragment and cancel the sign-in coroutine, leaving the dialog stuck
+    // on "Connecting…" (the usual trip is copying the password from a password manager).
+    // Pressing Home still closes it; any other close clears this via the dialog's own dismiss
+    // listener. An instance field, so an activity recreation (which also closes the dialog)
+    // can never leave it set.
+    private var connectDialogDismiss: (() -> Unit)? = null
+    // The dialog that registered the action above. A dismiss can arrive late (OlDialog
+    // blur-fades before dismissing): if the user closes and reopens the dialog within that
+    // fade, the old dialog's dismiss must not clear the new dialog's registration, so a
+    // close is only honoured while it still belongs to this dialog.
+    private var connectDialogToken: OlDialog? = null
     private var onboardingRowsRefresh: (() -> Unit)? = null
     private var onboardingProfileChoice = ProfilePicker.initial
     private var onboardingProfileWantsWeather = false
@@ -604,9 +618,28 @@ class MainActivity : AppCompatActivity() {
         // Keep the result owner alive until widget setup has completed or been cancelled.
         if (!hasPendingTodayWidget) {
             viewModel.isAwaitingActivityResult = false
+            // Pressing Home still closes the sign-in dialog and goes home, even though
+            // leaving the launcher any other way keeps it up (see [connectDialogDismiss]).
+            connectDialogDismiss?.invoke()
             backToHomeScreen()
         }
         handleIntent(intent)
+    }
+
+    /** Called by the Lists "Connect to sync" dialog when it shows. */
+    fun connectDialogOpened(dialog: OlDialog, dismiss: () -> Unit) {
+        connectDialogToken = dialog
+        connectDialogDismiss = dismiss
+    }
+
+    /** Called when the Lists "Connect to sync" dialog closes in any way. A dismiss can
+     *  arrive late (it blur-fades first), so only a registration that still belongs to
+     *  this dialog is cleared; a replaced registration survives. */
+    fun connectDialogClosed(dialog: OlDialog) {
+        if (connectDialogToken === dialog) {
+            connectDialogToken = null
+            connectDialogDismiss = null
+        }
     }
 
     private fun handleIntent(intent: Intent?) {
@@ -945,6 +978,7 @@ class MainActivity : AppCompatActivity() {
                 privateSpaceToggling = viewModel.isPrivateSpaceToggling,
                 awaitingActivityResult = viewModel.isAwaitingActivityResult,
                 pendingWidgetId = if (hasPendingTodayWidget) prefs.todayPendingWidgetId else -1,
+                connectDialogShowing = connectDialogDismiss != null,
             )
         )
             navController.popBackStack(R.id.mainFragment, false)
@@ -988,6 +1022,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        // A still-open connect dialog would leak its window; this also clears its registration.
+        connectDialogDismiss?.invoke()
         messageDialog?.dismiss()
         messageDialog = null
         launcherAppsCallback?.let {
