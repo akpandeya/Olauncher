@@ -98,8 +98,10 @@ object ListsSyncPlan {
      * dirty. A list that vanished remotely (not user-deleted) is tombstoned
      * without its server id, so the project can return; its items that are
      * dirty or unsynced keep their content and are re-created in the Inbox.
-     * Done items older than [DONE_PRUNE_DAYS] that are not dirty are pruned.
-     * Items without a server id are never removed or pruned.
+     * Done items older than [DONE_PRUNE_DAYS] that are not dirty are pruned,
+     * except in a checklist (judged on the tree after this pull), whose done
+     * items must survive another round. Items without a server id are never
+     * removed or pruned.
      */
     fun applyPull(
         state: ListsState,
@@ -236,13 +238,20 @@ object ListsSyncPlan {
         }
 
         // ---- prune ----
+        // Judge on the tree THIS pull produced: a list that just moved under
+        // Checklists (or a project just pulled under it) keeps every old done
+        // item, because a reusable checklist must survive another round.
+        val pulled = state.copy(lists = orderedLists, items = newItems)
+        val checklistIds = pulled.lists.filter { Lists.isChecklist(pulled, it.id) }
+            .mapTo(HashSet()) { it.id }
         val pruneBefore = now - DONE_PRUNE_DAYS * 24L * 60 * 60 * 1000
-        val prunedItems = newItems.filterNot { item ->
-            item.serverId != null && !item.deleted && item.done &&
+        val prunedItems = pulled.items.filterNot { item ->
+            item.listId !in checklistIds &&
+                item.serverId != null && !item.deleted && item.done &&
                 item.dirtyFields.isEmpty() && (item.doneAt ?: item.updated) < pruneBefore
         }
 
-        return state.copy(lists = orderedLists, items = prunedItems)
+        return pulled.copy(items = prunedItems)
     }
 
     /**

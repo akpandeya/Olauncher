@@ -38,7 +38,33 @@ class ListRowsTest {
     @Test
     fun `header always comes first`() {
         val rows = ListRows.build(state(), list.id, today = 10L)
-        assertEquals(ListRows.Row.Header, rows.first())
+        assertTrue(rows.first() is ListRows.Row.Header)
+    }
+
+    @Test
+    fun `header carries the title open count and owner and changes when they do`() {
+        val before = state(item("i-1", "A"))
+        val header = ListRows.build(before, list.id, today = 10L).first() as ListRows.Row.Header
+        assertEquals("Groceries", header.title)
+        assertFalse(header.meta.checklist)
+        assertEquals(1, header.meta.open)
+        assertEquals("", header.meta.ownerName)
+        // Rebuilding unchanged rows must not hand DiffUtil a new header value.
+        assertEquals(header, ListRows.build(before, list.id, today = 10L).first())
+
+        val added = state(item("i-1", "A"), item("i-2", "B"))
+        val moreOpen = ListRows.build(added, list.id, today = 10L).first() as ListRows.Row.Header
+        assertEquals(2, moreOpen.meta.open)
+        assertTrue(header != moreOpen)
+
+        val renamed = ListsState(
+            lists = listOf(inbox, list.copy(title = "Renamed", ownerName = "Alex")),
+            items = added.items,
+        )
+        val changed = ListRows.build(renamed, list.id, today = 10L).first() as ListRows.Row.Header
+        assertEquals("Renamed", changed.title)
+        assertEquals("Alex", changed.meta.ownerName)
+        assertTrue(moreOpen != changed)
     }
 
     @Test
@@ -72,8 +98,8 @@ class ListRowsTest {
             today = 10L,
         )
         assertEquals(
-            listOf(ListRows.Row.Header, null, null),
-            collapsed.map { when (it) { is ListRows.Row.Header -> ListRows.Row.Header; else -> null } },
+            listOf(true, false, false),
+            collapsed.take(3).map { it is ListRows.Row.Header },
         )
         assertTrue(collapsed[2] is ListRows.Row.DoneHeader)
         assertEquals(2, (collapsed[2] as ListRows.Row.DoneHeader).count)
@@ -225,6 +251,17 @@ class ListRowsTest {
         assertEquals(listOf("A", "B"), rows.filterIsInstance<ListRows.Row.Item>().map { it.item.title })
         assertEquals(1, rows.filterIsInstance<ListRows.Row.DoneHeader>().single().count)
         assertTrue(rows.filterIsInstance<ListRows.Row.DoneHeader>().single().clearAllowed)
+    }
+
+    @Test
+    fun `a pending tick is carried by its item row`() {
+        val current = state(item("i-1", "A"))
+        val plain = ListRows.build(current, list.id, today = 10L).filterIsInstance<ListRows.Row.Item>().single()
+        val pending = ListRows.build(current, list.id, today = 10L, pendingDoneIds = setOf("i-1"))
+            .filterIsInstance<ListRows.Row.Item>().single()
+        assertFalse(plain.pendingDone)
+        assertTrue(pending.pendingDone)
+        assertTrue(plain != pending)
     }
 
     @Test

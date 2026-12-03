@@ -62,6 +62,9 @@ class ListDetailFragment : BaseFragment(), DetailHost {
     private val pendingTicks = LinkedHashSet<String>()
     private val tickJobs = HashMap<String, Job>()
 
+    /** Bumped whenever settling ticks are cancelled, so none can land later. */
+    private var tickGeneration = 0
+
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         _binding = FragmentListDetailBinding.inflate(inflater, container, false)
         return binding.root
@@ -182,10 +185,8 @@ class ListDetailFragment : BaseFragment(), DetailHost {
             expanded.contains(listId),
             doneLimit,
             effectiveLabel(listId),
+            pendingTicks,
         )
-        adapter.listTitle = list.title
-        adapter.listMeta = metaFor(list)
-        adapter.pendingDoneIds = pendingTicks.toSet()
         adapter.submitList(rows) {
             val b = _binding ?: return@submitList
             if (scrollToLastOpen) {
@@ -201,13 +202,6 @@ class ListDetailFragment : BaseFragment(), DetailHost {
         val selected = ListRows.selectedLabel(ListRows.labelChips(state, listId), selectedLabels[listId])
         selectedLabels[listId] = selected
         return selected
-    }
-
-    private fun metaFor(list: TodoList): String {
-        val open = Lists.openCount(state, list.id)
-        val openText = resources.getQuantityString(R.plurals.lists_open_count, open, open)
-        return if (list.ownerName.isBlank()) openText
-        else "$openText · " + getString(R.string.lists_from_owner, list.ownerName)
     }
 
     private fun maybeFocusComposer(rows: List<ListRows.Row>) {
@@ -248,8 +242,10 @@ class ListDetailFragment : BaseFragment(), DetailHost {
         anchor.showPopupMenu(
             R.menu.list_detail,
             configure = { menu ->
+                // Clearing deletes items, which a reusable checklist must never offer.
                 menu.findItem(R.id.menu_clear_done).isVisible =
-                    effectiveLabel(list.id) == null && Lists.visibleItems(state, list.id).any { it.done }
+                    !Lists.isChecklist(state, list.id) && effectiveLabel(list.id) == null &&
+                        Lists.visibleItems(state, list.id).any { it.done }
                 menu.findItem(R.id.menu_delete_list).isVisible = !list.isInbox
             },
         ) { item ->
@@ -284,37 +280,41 @@ class ListDetailFragment : BaseFragment(), DetailHost {
             // A second tap inside the settle window cancels the tick.
             tickJobs.remove(item.id)?.cancel()
             Haptics.tick(binding.root)
-            renderPending(item.id)
+            render()
             return
         }
         Haptics.confirm(binding.root)
+        val generation = tickGeneration
         pendingTicks.add(item.id)
-        renderPending(item.id)
+        render()
         tickJobs[item.id] = viewLifecycleOwner.lifecycleScope.launch {
             delay(settleDelayMs())
-            if (!pendingTicks.remove(item.id)) return@launch
+            if (!pendingTicks.remove(item.id) || generation != tickGeneration) return@launch
             tickJobs.remove(item.id)
-            adapter.pendingDoneIds = pendingTicks.toSet()
             withContext(Dispatchers.IO) {
-                store.update { Lists.toggleDone(it, item.id, System.currentTimeMillis()) }
-                ListsSync.requestSoon(appContext)
+                store.update { current ->
+                    if (generation == tickGeneration) Lists.toggleDone(current, item.id, System.currentTimeMillis())
+                    else current
+                }
+                if (generation == tickGeneration) ListsSync.requestSoon(appContext)
             }
-            reload()
+            if (generation == tickGeneration) reload()
         }
     }
 
-    private fun renderPending(itemId: String) {
-        adapter.pendingDoneIds = pendingTicks.toSet()
-        adapter.refreshPendingDone(itemId)
+    /** Drops every tick still settling, so a Start over cannot be undone by one. */
+    private fun cancelPendingTicks() {
+        tickGeneration++
+        pendingTicks.clear()
+        tickJobs.values.forEach { it.cancel() }
+        tickJobs.clear()
     }
 
     /** Writes every tick still settling, so leaving the screen does not drop one. */
     private fun flushPendingTicks() {
         if (pendingTicks.isEmpty()) return
         val ids = pendingTicks.toList()
-        pendingTicks.clear()
-        tickJobs.values.forEach { it.cancel() }
-        tickJobs.clear()
+        cancelPendingTicks()
         AppScope.scope.launch {
             store.update { current ->
                 var updated = current
@@ -354,7 +354,41 @@ class ListDetailFragment : BaseFragment(), DetailHost {
 
     override fun onClearDone(anchor: View) {
         val listId = listId ?: return
+        if (Lists.isChecklist(state, listId)) return
         clearDone(listId, anchor)
+    }
+
+    /** Reopens every ticked item in place; the snapshot makes Undo exact. */
+    override fun onStartOver() {
+        val listId = listId ?: return
+        if (!Lists.isChecklist(state, listId)) return
+        cancelPendingTicks()
+        Haptics.confirm(binding.root)
+        var unticked: List<TodoItem> = emptyList()
+        viewLifecycleOwner.lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                store.update { current ->
+                    val result = Lists.startOver(current, listId, System.currentTimeMillis())
+                    unticked = result.unticked
+                    result.state
+                }
+                ListsSync.requestSoon(appContext)
+            }
+            reload()
+            val snapshot = unticked
+            if (snapshot.isEmpty()) return@launch
+            UndoMessage.show(activity, getString(R.string.lists_undo_start_over)) {
+                AppScope.scope.launch {
+                    withContext(Dispatchers.IO) {
+                        store.update { current ->
+                            Lists.undoStartOver(current, snapshot, System.currentTimeMillis())
+                        }
+                        ListsSync.requestSoon(appContext)
+                    }
+                    withContext(Dispatchers.Main) { if (_binding != null) reload() }
+                }
+            }
+        }
     }
 
     private fun clearDone(listId: String, anchor: View) {

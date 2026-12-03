@@ -336,6 +336,17 @@ open class VikunjaApi(baseUrl: String, private val zone: ZoneId = ZoneId.systemD
         /** The filter the lists sync reads tasks with: open or completed in the last 30 days. */
         const val TASK_FILTER = "done = false || done_at > now-30d"
 
+        /**
+         * The task filter for one sync run. Checklist projects must bring back
+         * every task, however old, so they can be used again; the ids are
+         * ascending and deduplicated. With none the filter is exactly
+         * [TASK_FILTER], so other lists keep today's rule.
+         */
+        fun taskFilter(checklistProjectIds: Collection<Long>): String {
+            val ids = checklistProjectIds.filter { it > 0 }.distinct().sorted()
+            return if (ids.isEmpty()) TASK_FILTER else "$TASK_FILTER || project in ${ids.joinToString(",")}"
+        }
+
         /** Server-side page size both [projects] and [tasks] request (the server's own max). */
         const val PER_PAGE = 50
 

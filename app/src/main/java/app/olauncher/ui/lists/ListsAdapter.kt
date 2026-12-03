@@ -104,19 +104,29 @@ class ListsAdapter(private val host: OverviewHost) : ListAdapter<OverviewRow, Re
             val context = root.context
             val list = item.list
             val allDone = context.getString(R.string.lists_all_done)
-            titleView.text = list.title
+            titleView.text = if (item.isChecklist) {
+                context.getString(R.string.lists_checklist_marker_title, list.title)
+            } else {
+                list.title
+            }
             countView.visibility = if (item.showCount) View.VISIBLE else View.GONE
             countView.text = if (!item.showCount) ""
+            else if (item.isChecklist) "${item.doneCount}/${item.totalCount}"
             else if (item.openCount == 0) allDone else item.openCount.toString()
             ownerView.text = list.ownerName.takeIf { it.isNotBlank() }
                 ?.let { context.getString(R.string.lists_from_owner, it) }
                 .orEmpty()
             ownerView.visibility = if (list.ownerName.isBlank()) View.GONE else View.VISIBLE
             val countCd = if (!item.showCount) ""
-            else if (item.openCount == 0) allDone
+            else if (item.isChecklist) {
+                context.getString(R.string.lists_checklist_meta, item.doneCount, item.totalCount)
+            } else if (item.openCount == 0) allDone
             else context.resources.getQuantityString(R.plurals.lists_open_count, item.openCount, item.openCount)
-            val suffix = listOfNotNull(countCd.takeIf { it.isNotBlank() }, list.ownerName.takeIf { it.isNotBlank() })
-                .joinToString(", ")
+            val suffix = listOfNotNull(
+                context.getString(R.string.lists_checklist_cd).takeIf { item.isChecklist },
+                countCd.takeIf { it.isNotBlank() },
+                list.ownerName.takeIf { it.isNotBlank() },
+            ).joinToString(", ")
             root.contentDescription = if (suffix.isBlank()) list.title
             else context.getString(R.string.lists_card_cd, list.title, suffix)
             root.replaceLongClickAction()
