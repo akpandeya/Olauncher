@@ -21,6 +21,7 @@ import app.olauncher.databinding.ItemListEmptyBinding
 import app.olauncher.databinding.ItemListFilterChipsBinding
 import app.olauncher.databinding.ItemListItemBinding
 import app.olauncher.databinding.ItemListShowMoreBinding
+import app.olauncher.databinding.ItemListStartOverBinding
 import app.olauncher.helper.MotionPolicy
 import app.olauncher.helper.SystemMotion
 import app.olauncher.helper.getColorFromAttr
@@ -40,25 +41,13 @@ interface DetailHost {
     fun onCheckClick(item: TodoItem)
     fun onDoneToggle()
     fun onShowMore()
+    fun onStartOver()
     fun onFilterClick(label: String?)
     fun onClearDone(anchor: View)
 }
 
 /** Draws one list: the header, its open items, the empty state and the Done section. */
 class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row, RecyclerView.ViewHolder>(Diff) {
-
-    /** Set by the fragment before every submitList. */
-    var listTitle: String = ""
-    var listMeta: String = ""
-
-    /** Item ids whose open tick is drawn struck through but not written yet. */
-    var pendingDoneIds: Set<String> = emptySet()
-
-    /** Re-binds [itemId] so it reflects [pendingDoneIds] without touching the list. */
-    fun refreshPendingDone(itemId: String) {
-        val position = currentList.indexOfFirst { it is ListRows.Row.Item && it.item.id == itemId }
-        if (position >= 0) notifyItemChanged(position)
-    }
 
     override fun getItemViewType(position: Int): Int = when (val row = getItem(position)) {
         is ListRows.Row.Header -> VIEW_HEADER
@@ -67,6 +56,7 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
         is ListRows.Row.DoneHeader -> VIEW_DONE_HEADER
         is ListRows.Row.Item -> if (row.item.done) VIEW_DONE_ITEM else VIEW_OPEN_ITEM
         is ListRows.Row.ShowMore -> VIEW_SHOW_MORE
+        is ListRows.Row.StartOver -> VIEW_START_OVER
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
@@ -77,18 +67,20 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
             VIEW_EMPTY -> EmptyHolder(ItemListEmptyBinding.inflate(inflater, parent, false))
             VIEW_DONE_HEADER -> DoneHeaderHolder(ItemListDoneHeaderBinding.inflate(inflater, parent, false), host)
             VIEW_SHOW_MORE -> ShowMoreHolder(ItemListShowMoreBinding.inflate(inflater, parent, false), host)
+            VIEW_START_OVER -> StartOverHolder(ItemListStartOverBinding.inflate(inflater, parent, false), host)
             else -> ItemHolder(ItemListItemBinding.inflate(inflater, parent, false), host)
         }
     }
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         when (val row = getItem(position)) {
-            is ListRows.Row.Header -> (holder as HeaderHolder).bind(listTitle, listMeta)
+            is ListRows.Row.Header -> (holder as HeaderHolder).bind(row)
             is ListRows.Row.Filter -> (holder as FilterHolder).bind(row)
             is ListRows.Row.Empty -> (holder as EmptyHolder).bind(row.kind)
             is ListRows.Row.DoneHeader -> (holder as DoneHeaderHolder).bind(row)
-            is ListRows.Row.Item -> (holder as ItemHolder).bind(row, row.item.id in pendingDoneIds)
+            is ListRows.Row.Item -> (holder as ItemHolder).bind(row)
             is ListRows.Row.ShowMore -> Unit // the button is wired once in the holder
+            is ListRows.Row.StartOver -> Unit // the button is wired once in the holder
         }
     }
 
@@ -102,9 +94,18 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
             binding.btnOverflow.setOnClickListener { host.onOverflowClick(binding.btnOverflow) }
         }
 
-        fun bind(title: String, meta: String) {
-            binding.tvListTitle.text = title
-            binding.tvListMeta.text = meta
+        fun bind(row: ListRows.Row.Header) {
+            val context = binding.root.context
+            binding.tvListTitle.text = row.title
+            val meta = row.meta
+            val text = if (meta.checklist) {
+                context.getString(R.string.lists_checklist_meta, meta.done, meta.total)
+            } else {
+                context.resources.getQuantityString(R.plurals.lists_open_count, meta.open, meta.open)
+            }
+            binding.tvListMeta.text = if (meta.ownerName.isBlank()) text else {
+                "$text · " + context.getString(R.string.lists_from_owner, meta.ownerName)
+            }
         }
     }
 
@@ -192,6 +193,16 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
         }
     }
 
+    private class StartOverHolder(
+        binding: ItemListStartOverBinding,
+        host: DetailHost,
+    ) : RecyclerView.ViewHolder(binding.root) {
+
+        init {
+            binding.btnStartOver.setOnClickListener { host.onStartOver() }
+        }
+    }
+
     private class ItemHolder(
         private val binding: ItemListItemBinding,
         private val host: DetailHost,
@@ -208,10 +219,10 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
             binding.itemRow.hapticLongClick { host.onItemClick(boundItem ?: return@hapticLongClick) }
         }
 
-        fun bind(row: ListRows.Row.Item, pendingDone: Boolean) {
+        fun bind(row: ListRows.Row.Item) {
             val context = binding.root.context
             val item = row.item
-            val done = item.done || pendingDone
+            val done = item.done || row.pendingDone
             boundItem = item
             binding.tvItemTitle.text = item.title
             binding.tvItemNote.text = item.note
@@ -343,6 +354,7 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
             old is ListRows.Row.DoneHeader && new is ListRows.Row.DoneHeader -> true
             old is ListRows.Row.Item && new is ListRows.Row.Item -> old.item.id == new.item.id
             old is ListRows.Row.ShowMore && new is ListRows.Row.ShowMore -> true
+            old is ListRows.Row.StartOver && new is ListRows.Row.StartOver -> true
             else -> false
         }
 
@@ -357,5 +369,6 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
         const val VIEW_DONE_ITEM = 4
         const val VIEW_FILTER = 5
         const val VIEW_SHOW_MORE = 6
+        const val VIEW_START_OVER = 7
     }
 }

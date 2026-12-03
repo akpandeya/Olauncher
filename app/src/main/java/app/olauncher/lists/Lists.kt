@@ -1,5 +1,6 @@
 package app.olauncher.lists
 
+import app.olauncher.data.store.VikunjaProject
 import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
@@ -273,10 +274,18 @@ object Lists {
     const val MAX_FAILED = 20
     const val INBOX_TITLE = "Inbox"
     const val SHOPPING_TITLE = "Shopping"
+    /** The ancestor title that marks its descendants as reusable checklists. */
+    const val CHECKLIST_TITLE = "Checklists"
     private val WHITESPACE = Regex("""\s+""")
 
     /** [addMany]'s result: the new state and how many items it actually added. */
     data class Added(val state: ListsState, val added: Int)
+
+    /** Done and total items of one list, for the checklist meta and overview lines. */
+    data class ItemCounts(val done: Int, val total: Int)
+
+    /** [startOver]'s result: the new state and the exact items it unticked. */
+    data class StartedOver(val state: ListsState, val unticked: List<TodoItem>)
 
     /** [addList]'s result: the new state and the created list, or null when refused. */
     data class WithList(val state: ListsState, val list: TodoList?)
@@ -530,6 +539,55 @@ object Lists {
         return state.copy(items = state.items.with(index, restored))
     }
 
+    /**
+     * Unticks every done, not-deleted item of [listId] and marks DONE dirty so
+     * each reopen reaches the server. Nothing is deleted. The returned items
+     * are the exact snapshot Undo must put back.
+     */
+    fun startOver(state: ListsState, listId: String, now: Long): StartedOver {
+        val unticked = allItems(state, listId).filter { it.done }
+        var updated = state
+        for (item in unticked) {
+            val index = updated.items.indexOfFirst { it.id == item.id }
+            if (index < 0) continue
+            val current = updated.items[index]
+            if (current.deleted || !current.done) continue
+            updated = updated.copy(
+                items = updated.items.with(
+                    index,
+                    current.copy(
+                        done = false,
+                        doneAt = null,
+                        updated = now,
+                        dirtyFields = dirtyFor(current, ItemField.DONE),
+                    ),
+                ),
+            )
+        }
+        return StartedOver(updated, unticked)
+    }
+
+    /**
+     * Puts back exactly the items [unticked] from [startOver], each with its
+     * ORIGINAL doneAt. An item since ticked again, deleted or moved out of its
+     * list is left alone. The reopen is marked DONE dirty so Undo syncs too.
+     */
+    fun undoStartOver(state: ListsState, unticked: List<TodoItem>, now: Long): ListsState {
+        val originals = unticked.associateBy { it.id }
+        return state.copy(
+            items = state.items.map { current ->
+                val original = originals[current.id] ?: return@map current
+                if (current.deleted || current.done || current.listId != original.listId) return@map current
+                current.copy(
+                    done = true,
+                    doneAt = original.doneAt,
+                    updated = now,
+                    dirtyFields = dirtyFor(current, ItemField.DONE),
+                )
+            },
+        )
+    }
+
     /** Runs [deleteItem] on every done item of the list. */
     fun clearDone(state: ListsState, listId: String, now: Long): ListsState {
         val done = state.items.filter { it.listId == listId && it.done && !it.deleted }
@@ -696,6 +754,55 @@ object Lists {
     /** How many not-deleted items of the list are still open. */
     fun openCount(state: ListsState, listId: String): Int {
         return state.items.count { it.listId == listId && !it.deleted && !it.done }
+    }
+
+    /** Every not-deleted item of a list, in creation order regardless of done. */
+    fun allItems(state: ListsState, listId: String): List<TodoItem> =
+        state.items.filter { it.listId == listId && !it.deleted }.sortedBy { it.created }
+
+    /** Done and total counts for the whole list, including done items. */
+    fun itemCounts(state: ListsState, listId: String): ItemCounts {
+        val items = allItems(state, listId)
+        return ItemCounts(items.count { it.done }, items.size)
+    }
+
+    /**
+     * True when [listId] has an ANCESTOR titled [CHECKLIST_TITLE] (trimmed,
+     * ignoring case). The Checklists list itself and the Inbox are not
+     * checklists; deleted lists are invisible, and the loop-safe [listTree]
+     * keeps a broken parent chain from hanging.
+     */
+    fun isChecklist(state: ListsState, listId: String): Boolean {
+        val list = state.lists.firstOrNull { it.id == listId && !it.deleted } ?: return false
+        if (list.isInbox || inbox(state)?.id == list.id) return false
+        fun under(node: ListTree, ancestors: List<TodoList>): Boolean {
+            if (node.list.id == listId) {
+                return ancestors.any { it.title.trim().equals(CHECKLIST_TITLE, ignoreCase = true) }
+            }
+            return node.children.any { under(it, ancestors + node.list) }
+        }
+        return listTree(state).any { under(it, emptyList()) }
+    }
+
+    /**
+     * The server ids of the checklists among [projects], ascending. Only the
+     * projects fetched for the current run are read: the title and parent that
+     * decide membership come from this fetch, never from stale local state.
+     */
+    fun checklistProjectIds(projects: Collection<VikunjaProject>): List<Long> {
+        val live = projects.filter { it.id > 0 }.distinctBy { it.id }
+        val serverState = ListsState(
+            lists = live.map { project ->
+                TodoList(
+                    id = "server-${project.id}",
+                    serverId = project.id,
+                    parentServerId = project.parentProjectId?.takeIf { it > 0 },
+                    title = project.title,
+                    position = project.position,
+                )
+            },
+        )
+        return live.filter { isChecklist(serverState, "server-${it.id}") }.map { it.id }.sorted()
     }
 
     /**

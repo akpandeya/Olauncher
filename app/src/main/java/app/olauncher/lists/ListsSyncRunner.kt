@@ -18,7 +18,10 @@ interface ListsSyncApi {
     suspend fun user(token: String): VResult
     suspend fun projects(token: String): VResult
     suspend fun createProject(token: String, title: String): VResult
-    suspend fun tasks(token: String): VResult
+
+    /** The task read with the filter for this run. */
+    suspend fun tasks(token: String, filter: String): VResult
+
     suspend fun getTask(token: String, id: Long): VResult
     suspend fun createTask(token: String, projectId: Long, title: String, description: String, dueDay: Long?): VResult
     suspend fun updateTask(token: String, id: Long, bodyJson: String): VResult
@@ -110,6 +113,9 @@ class ListsSyncRunner(
     private suspend fun push(token: String, onUnauthorized: () -> Unit): Step {
         val failures = ArrayList<String>()
         var state = store.read()
+        // Projects read in THIS run, reused for the adoption task filter so
+        // the pull and every task read agree on which lists are checklists.
+        var pushProjects: List<VikunjaProject>? = null
 
         // First sync after a connect: a non-deleted list without a server id
         // (the seeded Inbox/Shopping) may already exist on the server under
@@ -122,6 +128,7 @@ class ListsSyncRunner(
             when (val r = api.projects(token)) {
                 is VResult.Ok -> {
                     val projects = r.body?.let { VikunjaJson.parseProjects(it) } ?: return Step.RETRY
+                    pushProjects = projects
                     state = store.update { s ->
                         ListsSyncPlan.applyPull(
                             s,
@@ -156,7 +163,20 @@ class ListsSyncRunner(
         if (ops.any { it is ListsSyncPlan.PushOp.CreateItem && it.item.createAttempted } ||
             unconfirmedDeletes.isNotEmpty()
         ) {
-            when (val r = api.tasks(token)) {
+            // The filter needs this run's projects; when the link step did not
+            // read them, fetch them now, still before any task read.
+            if (pushProjects == null) {
+                when (val p = api.projects(token)) {
+                    is VResult.Ok -> pushProjects = p.body?.let { VikunjaJson.parseProjects(it) } ?: return Step.RETRY
+                    VResult.Unauthorized -> {
+                        onUnauthorized()
+                        return Step.UNAUTHORIZED
+                    }
+                    is VResult.Network, is VResult.Http, is VResult.NotFound -> return Step.RETRY
+                }
+            }
+            val filter = VikunjaApi.taskFilter(Lists.checklistProjectIds(pushProjects.orEmpty()))
+            when (val r = api.tasks(token, filter)) {
                 is VResult.Ok -> {
                     adoptionTasks = r.body?.let { VikunjaJson.parseTasks(it, zone) } ?: return Step.RETRY
                 }
@@ -582,7 +602,8 @@ class ListsSyncRunner(
         val projects: List<VikunjaProject> =
             VikunjaJson.parseProjects(projectsBody) ?: return Step.RETRY
 
-        val tasksResult = api.tasks(token)
+        val taskFilter = VikunjaApi.taskFilter(Lists.checklistProjectIds(projects))
+        val tasksResult = api.tasks(token, taskFilter)
         if (tasksResult is VResult.Unauthorized) {
             onUnauthorized()
             return Step.UNAUTHORIZED

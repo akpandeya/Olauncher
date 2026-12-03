@@ -1,6 +1,7 @@
 package app.olauncher.lists
 
 import app.olauncher.data.store.VResult
+import app.olauncher.data.store.VikunjaApi
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -27,6 +28,7 @@ class ListsSyncRunnerTest {
     private inner class FakeApi : ListsSyncApi {
         val calls = ArrayList<String>()
         val bodies = ArrayList<String>()
+        val filters = ArrayList<String>()
 
         /** Runs before a result is returned, so tests can mutate the store mid-flight. */
         var onCall: ((String) -> Unit)? = null
@@ -65,8 +67,9 @@ class ListsSyncRunnerTest {
             return VResult.Ok(201, projectJson(nextProjectId, title), 1).also { nextProjectId++ }
         }
 
-        override suspend fun tasks(token: String): VResult {
+        override suspend fun tasks(token: String, filter: String): VResult {
             calls += "tasks"
+            filters += filter
             onCall?.invoke("tasks")
             return tasksResult ?: VResult.Ok(200, "[]", 1)
         }
@@ -136,12 +139,14 @@ class ListsSyncRunnerTest {
         assertEquals(ListsSyncRunner.Outcome.SYNCED, runner.sync("tk_test_api_token_0001", {}, {}))
         assertEquals(listOf(10L, 11L), store.state.lists.mapNotNull { it.serverId }.sorted())
         assertTrue(store.state.lists.none { it.dirty })
+        assertEquals("the plain run reads tasks with the plain filter", listOf(VikunjaApi.TASK_FILTER), api.filters)
         // Run 2: the item is created and the pull echoes it back.
         api.projectsResult = VResult.Ok(200, "[${projectJson(10, "Inbox")}, ${projectJson(11, "Shopping")}]", 1)
         api.tasksResult = VResult.Ok(200, "[${taskJson(100, 10, "Buy oat milk")}]", 1)
         var syncedAt: Long? = null
         assertEquals(ListsSyncRunner.Outcome.SYNCED, runner.sync("tk_test_api_token_0001", {}, { syncedAt = it }))
         assertEquals(now, syncedAt)
+        assertEquals("both plain reads use the plain filter", listOf(VikunjaApi.TASK_FILTER, VikunjaApi.TASK_FILTER), api.filters)
         val item = store.state.items.single()
         assertEquals(100L, item.serverId)
         assertTrue("the created item is clean", item.dirtyFields.isEmpty())

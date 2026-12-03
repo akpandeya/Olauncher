@@ -25,7 +25,7 @@ class VikunjaApiSync(private val api: VikunjaApi) : ListsSyncApi {
     override suspend fun createProject(token: String, title: String): VResult =
         api.createProject(token, title)
 
-    override suspend fun tasks(token: String): VResult = api.tasks(token)
+    override suspend fun tasks(token: String, filter: String): VResult = api.tasks(token, filter)
 
     override suspend fun getTask(token: String, id: Long): VResult = api.getTask(token, id)
 

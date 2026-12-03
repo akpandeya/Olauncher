@@ -40,6 +40,13 @@ sealed class OverviewRow {
         abstract val showCount: Boolean
         abstract val groupPosition: GroupPosition
 
+        /** True for a descendant of a Checklists list; its count is done/total. */
+        abstract val isChecklist: Boolean
+
+        /** The whole-list tick and item counts, used when [isChecklist] is true. */
+        abstract val doneCount: Int
+        abstract val totalCount: Int
+
         /** A stand-alone card, or the first line of a card panel with sub-lines. */
         data class Card(
             override val list: TodoList,
@@ -47,6 +54,9 @@ sealed class OverviewRow {
             override val depth: Int = 0,
             override val animate: Boolean = false,
             override val groupPosition: GroupPosition = GroupPosition.ONLY,
+            override val isChecklist: Boolean = false,
+            override val doneCount: Int = 0,
+            override val totalCount: Int = 0,
         ) : ListLine() {
             override val showCount: Boolean get() = true
         }
@@ -59,6 +69,9 @@ sealed class OverviewRow {
             override val animate: Boolean = false,
             override val groupPosition: GroupPosition = GroupPosition.BOTTOM,
             override val showCount: Boolean = true,
+            override val isChecklist: Boolean = false,
+            override val doneCount: Int = 0,
+            override val totalCount: Int = 0,
         ) : ListLine()
     }
 
@@ -131,6 +144,15 @@ object ListsOverviewPlanner {
 
     private fun openCount(state: ListsState, list: TodoList): Int = Lists.openCount(state, list.id)
 
+    /** The checklist marker and whole-list counts of a line, or the defaults. */
+    private data class LineMeta(val isChecklist: Boolean, val doneCount: Int, val totalCount: Int)
+
+    private fun lineMeta(state: ListsState, list: TodoList): LineMeta {
+        if (!Lists.isChecklist(state, list.id)) return LineMeta(false, 0, 0)
+        val counts = Lists.itemCounts(state, list.id)
+        return LineMeta(true, counts.done, counts.total)
+    }
+
     /** One card row followed by all its descendants as sub-lines. */
     private fun appendCard(
         state: ListsState,
@@ -140,12 +162,16 @@ object ListsOverviewPlanner {
     ) {
         val sublines = ArrayList<OverviewRow.ListLine.Sublist>()
         appendDescendants(state, node.children, 1, sublines, animate)
+        val meta = lineMeta(state, node.list)
         rows.add(
             OverviewRow.ListLine.Card(
                 list = node.list,
                 openCount = openCount(state, node.list),
                 animate = animate,
                 groupPosition = if (sublines.isEmpty()) GroupPosition.ONLY else GroupPosition.TOP,
+                isChecklist = meta.isChecklist,
+                doneCount = meta.doneCount,
+                totalCount = meta.totalCount,
             )
         )
         val last = sublines.lastIndex
@@ -164,6 +190,7 @@ object ListsOverviewPlanner {
     ) {
         for (child in children) {
             val container = isContainer(state, child)
+            val meta = lineMeta(state, child.list)
             rows.add(
                 OverviewRow.ListLine.Sublist(
                     list = child.list,
@@ -171,6 +198,9 @@ object ListsOverviewPlanner {
                     depth = depth,
                     animate = animate,
                     showCount = !container,
+                    isChecklist = meta.isChecklist,
+                    doneCount = meta.doneCount,
+                    totalCount = meta.totalCount,
                 )
             )
             appendDescendants(state, child.children, depth + 1, rows, animate)
