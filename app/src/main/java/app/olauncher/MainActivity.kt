@@ -29,6 +29,7 @@ import androidx.navigation.findNavController
 import androidx.work.ExistingWorkPolicy
 import androidx.work.WorkManager
 import app.olauncher.data.store.WordLookup
+import app.olauncher.lists.ListsSync
 import app.olauncher.quiet.QuietAccess
 import app.olauncher.quiet.ReleaseWorker
 import app.olauncher.data.AppModel
@@ -285,6 +286,8 @@ class MainActivity : AppCompatActivity() {
         advanceWelcomeIfDefault()
         NudgeScheduler.syncSocial(this)
         finishProfileRecheck()
+        // Catch up on a lists sync at most once a minute while signed in.
+        ListsSync.onLauncherResume(this)
     }
 
     /**

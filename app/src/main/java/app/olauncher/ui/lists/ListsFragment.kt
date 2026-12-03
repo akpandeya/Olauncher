@@ -2,6 +2,7 @@ package app.olauncher.ui.lists
 
 import android.animation.ObjectAnimator
 import android.content.Context
+import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -13,17 +14,20 @@ import androidx.core.view.updateLayoutParams
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import app.olauncher.R
 import app.olauncher.data.Prefs
+import app.olauncher.data.store.VikunjaCredentialStore
 import app.olauncher.databinding.FragmentListsBinding
 import app.olauncher.helper.AppScope
 import app.olauncher.helper.Haptics
-import app.olauncher.helper.Notes
 import app.olauncher.helper.SystemMotion
 import app.olauncher.helper.UndoMessage
 import app.olauncher.helper.getColorFromAttr
 import app.olauncher.helper.showAppActionPopup
 import app.olauncher.helper.showPopupMenu
+import app.olauncher.helper.showToast
 import app.olauncher.lists.Lists
 import app.olauncher.lists.ListsState
 import app.olauncher.lists.ListsStatus
@@ -53,6 +57,7 @@ class ListsFragment : BaseFragment(), OverviewHost {
     private lateinit var appContext: Context
     private var state: ListsState = ListsState()
     private var animateCards = true
+    private var workSyncing = false
     private var statusAnimator: ObjectAnimator? = null
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
@@ -80,6 +85,15 @@ class ListsFragment : BaseFragment(), OverviewHost {
             insets
         }
         binding.root.requestApplyInsets()
+        // A sync can change lists.json while this screen is open: re-read
+        // whenever the unique work changes state (it also feeds the
+        // "Syncing…" line), so a finished run's changes show up at once.
+        WorkManager.getInstance(requireContext())
+            .getWorkInfosForUniqueWorkLiveData(ListsSync.WORK_NAME)
+            .observe(viewLifecycleOwner) { infos ->
+                workSyncing = infos.any { it.state == WorkInfo.State.RUNNING }
+                reload()
+            }
     }
 
     override fun onResume() {
@@ -109,13 +123,12 @@ class ListsFragment : BaseFragment(), OverviewHost {
 
     private fun render() {
         val context = _binding?.root?.context ?: return
-        val oldNotes = Notes.open(Notes.decode(prefs.notesJson)).isNotEmpty()
         val hasServer = prefs.vikunjaBaseUrl.isNotBlank()
         val signedIn = !prefs.vikunjaLapsed
         val line = ListsStatus.line(
             hasServer = hasServer,
             signedIn = signedIn,
-            syncing = false,
+            syncing = workSyncing,
             pending = Lists.pendingChanges(state),
             error = state.failed.isNotEmpty(),
             lastSync = state.lastSyncOk ?: prefs.listsLastSync.takeIf { it > 0L },
@@ -123,7 +136,9 @@ class ListsFragment : BaseFragment(), OverviewHost {
             format = statusFormat(context),
         )
         val rows = ArrayList<OverviewItem>()
-        rows.add(OverviewItem.Header(line.kind, line.text, dotColor(context, line.kind), oldNotes))
+        // The overflow always shows: it carries the sync menu now, not just the
+        // old-notes link.
+        rows.add(OverviewItem.Header(line.kind, line.text, dotColor(context, line.kind), true))
         for (list in orderedLists()) {
             rows.add(OverviewItem.Card(list, Lists.openCount(state, list.id), animate = animateCards))
         }
@@ -176,11 +191,63 @@ class ListsFragment : BaseFragment(), OverviewHost {
         }
     }
 
+    override fun onStatusClick(kind: ListsStatus.Kind) {
+        when (kind) {
+            // "Sign in again to sync" opens the sign-in dialog.
+            ListsStatus.Kind.SIGN_IN -> showConnectDialog()
+            // "Couldn't sync · tap to retry" retries.
+            ListsStatus.Kind.ERROR -> ListsSync.requestSoon(requireContext())
+            else -> Unit
+        }
+    }
+
     override fun onOverflowClick(anchor: View) {
-        anchor.showPopupMenu(R.menu.lists_overview) { item ->
+        val context = requireContext()
+        // The username needs the decrypted credential; the file check alone
+        // cannot say who is signed in.
+        val credential = VikunjaCredentialStore(context).read()
+        val host = prefs.vikunjaBaseUrl.takeIf { it.isNotBlank() }?.let { Uri.parse(it).host }.orEmpty()
+        anchor.showPopupMenu(R.menu.lists_overview, configure = { menu ->
+            menu.findItem(R.id.menu_connected_as).apply {
+                isVisible = credential != null
+                isEnabled = false
+                title = context.getString(R.string.lists_connected_as, credential?.username.orEmpty(), host)
+            }
+            menu.findItem(R.id.menu_sync_now).isVisible = credential != null && !prefs.vikunjaLapsed
+            menu.findItem(R.id.menu_connect_sync).isVisible = credential == null || prefs.vikunjaLapsed
+            menu.findItem(R.id.menu_sign_out).isVisible = credential != null
+        }) { item ->
             when (item.itemId) {
                 R.id.menu_old_notes -> findNavController().navigate(R.id.action_listsFragment_to_notesFragment)
+                R.id.menu_sync_now -> ListsSync.requestSoon(context)
+                R.id.menu_connect_sync -> showConnectDialog()
+                R.id.menu_sign_out -> signOut()
             }
+        }
+    }
+
+    /** The sign-in dialog; a finished sign-in re-reads the state it reset. */
+    private fun showConnectDialog() {
+        showListsConnectDialog(requireContext(), prefs, viewLifecycleOwner.lifecycleScope) { reload() }
+    }
+
+    /**
+     * Signs out: the credential and the base URL are forgotten and the sync
+     * work stops. The lists themselves stay exactly as they are — nothing
+     * local is deleted or reset.
+     */
+    private fun signOut() {
+        val context = requireContext()
+        Haptics.perform(binding.root, Haptics.Kind.MENU)
+        viewLifecycleOwner.lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                VikunjaCredentialStore(context).clear()
+                prefs.vikunjaBaseUrl = ""
+                prefs.vikunjaLapsed = false
+                ListsSync.stop(context)
+            }
+            context.showToast(getString(R.string.lists_signed_out_toast))
+            reload()
         }
     }
 

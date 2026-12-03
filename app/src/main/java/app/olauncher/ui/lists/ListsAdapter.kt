@@ -34,6 +34,7 @@ sealed class OverviewItem {
 /** What the overview adapter calls back for its header and cards. */
 interface OverviewHost {
     fun onOverflowClick(anchor: View)
+    fun onStatusClick(kind: ListsStatus.Kind)
     fun onCardClick(list: TodoList)
     fun onCardLongClick(list: TodoList, anchor: View)
 }
@@ -66,11 +67,16 @@ class ListsAdapter(private val host: OverviewHost) : ListAdapter<OverviewItem, R
         private val host: OverviewHost,
     ) : RecyclerView.ViewHolder(binding.root) {
 
+        private var kind: ListsStatus.Kind? = null
+
         init {
             binding.btnOverflow.setOnClickListener { host.onOverflowClick(binding.btnOverflow) }
+            // "Sign in again to sync" opens the sign-in dialog, "Couldn't sync" retries.
+            binding.syncRow.setOnClickListener { kind?.let(host::onStatusClick) }
         }
 
         fun bind(item: OverviewItem.Header) {
+            kind = item.statusKind
             binding.ivSyncDot.imageTintList = ColorStateList.valueOf(item.dotColor)
             binding.tvSync.text = item.text
             binding.syncRow.contentDescription = item.text

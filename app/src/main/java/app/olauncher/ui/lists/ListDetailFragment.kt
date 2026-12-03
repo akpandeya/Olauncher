@@ -15,6 +15,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
 import androidx.recyclerview.widget.DefaultItemAnimator
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.work.WorkManager
 import app.olauncher.R
 import app.olauncher.databinding.FragmentListDetailBinding
 import app.olauncher.helper.AppScope
@@ -125,6 +126,13 @@ class ListDetailFragment : BaseFragment(), DetailHost {
             val b = _binding ?: return@doOnLayout
             b.rvItems.updatePadding(bottom = b.composer.height + (24 * resources.displayMetrics.density).toInt())
         }
+        // A sync can change lists.json while this list is open: re-read
+        // whenever the unique sync work reaches a finished state.
+        WorkManager.getInstance(requireContext())
+            .getWorkInfosForUniqueWorkLiveData(ListsSync.WORK_NAME)
+            .observe(viewLifecycleOwner) { infos ->
+                if (infos.any { it.state.isFinished }) reload()
+            }
     }
 
     private fun setQuickAddEnabled(enabled: Boolean) {
