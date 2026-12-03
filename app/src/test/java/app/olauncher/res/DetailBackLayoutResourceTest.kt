@@ -118,8 +118,30 @@ class DetailBackLayoutResourceTest {
         val source = resolveFile("src/main/java/app/olauncher/ui/lists/ListDetailFragment.kt").readText()
         assertTrue("the viewport must move with the bar's height", source.contains("topMargin = bar.height"))
         assertFalse("top padding would leave the viewport under the bar", source.contains("b.rvItems.updatePadding(top ="))
-        // Bottom padding still keeps the last item clear of the composer.
-        assertTrue(source.contains("b.rvItems.updatePadding(bottom ="))
+    }
+
+    @Test
+    fun `the list viewport ends at the composer's top edge, not under it`() {
+        val children = childElements(document("src/main/res/layout/fragment_list_detail.xml").documentElement)
+        val recycler = children[0]
+        val composer = children[2]
+        assertEquals("composer", composer.getAttribute("android:id").substringAfterLast("/"))
+        assertEquals("bottom", composer.getAttribute("android:layout_gravity"))
+        assertEquals("wrap_content", composer.getAttribute("android:layout_height"))
+        // Breathing room below the last item, inside the viewport.
+        assertEquals("24dp", recycler.getAttribute("android:paddingBottom"))
+
+        val source = resolveFile("src/main/java/app/olauncher/ui/lists/ListDetailFragment.kt").readText()
+        val follow = Regex(
+            "binding\\.composer\\.addOnLayoutChangeListener \\{ composer,[^}]*?" +
+                "b\\.rvItems\\.updateLayoutParams<FrameLayout\\.LayoutParams> " +
+                "\\{ bottomMargin = composer\\.height \\}",
+        )
+        assertTrue("the viewport must move with the composer's height", follow.containsMatchIn(source))
+        assertFalse(
+            "bottom padding would leave the viewport under the composer",
+            source.contains("b.rvItems.updatePadding("),
+        )
     }
 
     @Test
