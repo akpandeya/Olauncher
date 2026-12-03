@@ -9,7 +9,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
+import android.widget.FrameLayout
 import androidx.core.view.doOnLayout
+import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
@@ -112,11 +114,12 @@ class ListDetailFragment : BaseFragment(), DetailHost {
             true
         }
         binding.btnBack.setOnClickListener { onBackClick() }
-        // Row height includes the live top inset, so the first list row always
-        // starts below both the pinned button and the status bar/cutout.
+        // The row height includes the live top inset; moving the list viewport
+        // (not just its content) below the bar keeps rows from drawing behind
+        // it or the status bar, including after an inset change.
         binding.backBar.addOnLayoutChangeListener { bar, _, _, _, _, _, _, _, _ ->
             val b = _binding ?: return@addOnLayoutChangeListener
-            b.rvItems.updatePadding(top = bar.height)
+            b.rvItems.updateLayoutParams<FrameLayout.LayoutParams> { topMargin = bar.height }
         }
         binding.root.setOnApplyWindowInsetsListener { _, insets ->
             val imeVisible = insets.isVisible(WindowInsets.Type.ime())

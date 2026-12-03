@@ -34,8 +34,9 @@ class DetailBackLayoutResourceTest {
         value.removeSuffix("dp").toIntOrNull() ?: error("Not a dp value: $value")
 
     @Test
-    fun `the back row is a pinned sibling of the recycler with an opaque scrim`() {
+    fun `the back row is a pinned sibling of the recycler without its own scrim`() {
         val root = document("src/main/res/layout/fragment_list_detail.xml").documentElement
+        assertEquals("?attr/todayScrimColor", root.getAttribute("android:background"))
         val children = childElements(root)
         assertEquals("rvItems", children[0].getAttribute("android:id").substringAfterLast("/"))
         assertEquals("backBar", children[1].getAttribute("android:id").substringAfterLast("/"))
@@ -46,7 +47,7 @@ class DetailBackLayoutResourceTest {
 
         val bar = children[1]
         assertEquals("match_parent", bar.getAttribute("android:layout_width"))
-        assertEquals("?attr/todayScrimColor", bar.getAttribute("android:background"))
+        assertFalse("the root scrim is the only one", bar.hasAttribute("android:background"))
         assertEquals("true", bar.getAttribute("android:clickable"))
         assertEquals("12dp", bar.getAttribute("android:paddingHorizontal"))
         assertNotNull("btnBack must be in the pinned row", byId(bar, "btnBack"))
@@ -103,9 +104,22 @@ class DetailBackLayoutResourceTest {
         assertTrue(source.contains("WindowInsets.Type.statusBars()"))
         assertTrue(source.contains("WindowInsets.Type.displayCutout()"))
         assertTrue(source.contains("DetailTopInset.top("))
-        assertTrue(source.contains("b.rvItems.updatePadding(top = bar.height)"))
+        assertTrue(source.contains("b.rvItems.updateLayoutParams<FrameLayout.LayoutParams> { topMargin = bar.height }"))
         // The keyboard/nav-bar behaviour must survive the added top inset.
         assertTrue(source.contains("ImeInset.pinnedBottomPadding("))
+    }
+
+    @Test
+    fun `the list viewport starts below the pinned bar, not under it`() {
+        val recycler = childElements(document("src/main/res/layout/fragment_list_detail.xml").documentElement)[0]
+        assertEquals("rvItems", recycler.getAttribute("android:id").substringAfterLast("/"))
+        assertFalse("top padding still lets rows draw behind the bar", recycler.hasAttribute("android:paddingTop"))
+
+        val source = resolveFile("src/main/java/app/olauncher/ui/lists/ListDetailFragment.kt").readText()
+        assertTrue("the viewport must move with the bar's height", source.contains("topMargin = bar.height"))
+        assertFalse("top padding would leave the viewport under the bar", source.contains("b.rvItems.updatePadding(top ="))
+        // Bottom padding still keeps the last item clear of the composer.
+        assertTrue(source.contains("b.rvItems.updatePadding(bottom ="))
     }
 
     @Test

@@ -22,13 +22,13 @@
 
     <!-- Pinned above the recycler, never one of its rows. The insets listener
          adds the status bar / cutout height as top padding and side system bars
-         / cutouts as horizontal padding, so this opaque row clears the system
-         edges as well as any list content scrolling beneath. -->
+         / cutouts as horizontal padding; the recycler's top margin follows this
+         row's height, so no row scrolls beneath it. The scrim on the screen root
+         is the only background here: a second layer would make a darker band. -->
     <LinearLayout
         android:id="@+id/backBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="?attr/todayScrimColor"
         android:clickable="true"
         android:importantForAccessibility="no"
         android:orientation="vertical"
