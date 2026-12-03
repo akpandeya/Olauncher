@@ -173,6 +173,12 @@ class Prefs(context: Context) :
          * the user picks one. Unlike the sync state above it is backed up with lists.json.
          */
         const val HOME_LISTS_ID = "HOME_LISTS_ID"
+
+        /**
+         * The Today card's ordered list/count choice. Like [HOME_LISTS_ID] it
+         * travels with lists.json in backup and restore, not with device state.
+         */
+        const val TODAY_LISTS_CHOICE = "TODAY_LISTS_CHOICE"
         const val AI_PROVIDER = "AI_PROVIDER"
         const val AI_PROVIDER_MELIOUS = "melious"
         const val AI_BASE_URL = "AI_BASE_URL"

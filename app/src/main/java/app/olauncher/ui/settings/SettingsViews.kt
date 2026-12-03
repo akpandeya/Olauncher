@@ -186,6 +186,7 @@ internal class SettingsViews(private val frame: FragmentSettingsBinding) {
     val textSizeValue: TextView get() = textView(R.id.textSizeValue)
     val themePack: TextView get() = textView(R.id.themePack)
     val todayCards: TextView get() = textView(R.id.todayCards)
+    val todayListsChoice: TextView get() = textView(R.id.todayListsChoice)
     val todayOrder: TextView get() = textView(R.id.todayOrder)
     val toggleLock: TextView get() = textView(R.id.toggleLock)
     val weather: TextView get() = textView(R.id.weather)

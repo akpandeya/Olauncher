@@ -8,6 +8,7 @@ import app.olauncher.helper.WeatherIconStyle
 import app.olauncher.data.Prefs.Companion.BATTERY_MODE
 import app.olauncher.data.Prefs.Companion.LISTS_LAST_SYNC
 import app.olauncher.data.Prefs.Companion.HOME_LISTS_ID
+import app.olauncher.data.Prefs.Companion.TODAY_LISTS_CHOICE
 import app.olauncher.data.Prefs.Companion.VIKUNJA_BASE_URL
 import app.olauncher.data.Prefs.Companion.VIKUNJA_LAPSED
 import app.olauncher.data.Prefs.Companion.BATTERY_MODE_AUTO
@@ -34,6 +35,9 @@ interface HomeLookPrefs {
 
     /** Local id of the list on the home line; empty means no choice yet. */
     var homeListsId: String
+
+    /** Encoded Today card choice; blank is the Shopping default, never written on fallback. */
+    var todayListsChoice: String
 
     /** Legacy notes JSON. The key stays for old backups; its value is cleared on app start. */
     var notesJson: String
@@ -156,6 +160,10 @@ internal class HomeLookPrefsStore(private val prefs: SharedPreferences) : HomeLo
     override var homeListsId: String
         get() = prefs.getString(HOME_LISTS_ID, "").orEmpty()
         set(value) = prefs.edit { putString(HOME_LISTS_ID, value).apply() }
+
+    override var todayListsChoice: String
+        get() = prefs.getString(TODAY_LISTS_CHOICE, "").orEmpty()
+        set(value) = prefs.edit { putString(TODAY_LISTS_CHOICE, value).apply() }
 
     override var notesJson: String
         get() = prefs.getString(NOTES_JSON, "").orEmpty()

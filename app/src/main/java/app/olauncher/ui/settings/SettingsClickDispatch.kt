@@ -164,6 +164,7 @@ private fun SettingsFragment.handleTodayAndNudgesClick(view: View): Boolean {
         R.id.swipeLeftApp -> showSwipeLeftMenu(binding.swipeLeftApp)
         R.id.swipeRightApp, R.id.swipeRightLayout -> showSwipeRightMenu(binding.swipeRightApp)
         R.id.todayCards, R.id.todayCardsTitle, R.id.todayCardsLayout -> showTodayCardsDialog()
+        R.id.todayListsChoice, R.id.todayListsChoiceTitle, R.id.todayListsChoiceLayout -> showTodayListsChoiceDialog()
         R.id.todayOrder, R.id.todayOrderTitle, R.id.todayOrderLayout -> tickOnChange(view) { toggleTodayOrder() }
         R.id.weatherTitle, R.id.weatherLayout -> showCitySearchDialog()
         R.id.weather -> {

@@ -63,4 +63,39 @@ class HomeListsPrefsTest {
         val exported = Backup.filterPrefs(mapOf(Prefs.HOME_LISTS_ID to "l-errand-42"))
         assertEquals("l-errand-42", exported[Prefs.HOME_LISTS_ID])
     }
+
+    @Test
+    fun `the Today lists choice has its own key and leaves the home line choice alone`() {
+        val stored = mutableMapOf<String, Any?>()
+        val prefs = Prefs(FakeContext(FakePrefs(stored)))
+        assertEquals("", prefs.todayListsChoice)
+        prefs.homeListsId = "l-home-choice"
+        prefs.todayListsChoice = "{\"lists\":[{\"id\":\"l-shopping\",\"count\":2}]}"
+        assertEquals(
+            "{\"lists\":[{\"id\":\"l-shopping\",\"count\":2}]}",
+            prefs.todayListsChoice,
+        )
+        assertEquals("l-home-choice", prefs.homeListsId)
+        assertEquals("l-home-choice", stored[Prefs.HOME_LISTS_ID])
+        assertEquals(2, stored.size)
+    }
+
+    @Test
+    fun `the Today lists choice is backed up like the home line choice`() {
+        val raw = "{\"lists\":[{\"id\":\"l-shopping\",\"count\":2}]}"
+        assertFalse(Backup.isVolatileKey(Prefs.TODAY_LISTS_CHOICE))
+        val exported = Backup.filterPrefs(
+            mapOf(
+                Prefs.TODAY_LISTS_CHOICE to raw,
+                Prefs.HOME_LISTS_ID to "l-home-choice",
+            ),
+        )
+        assertEquals(raw, exported[Prefs.TODAY_LISTS_CHOICE])
+        assertEquals("l-home-choice", exported[Prefs.HOME_LISTS_ID])
+        val merged = Backup.mergeKeepingVolatile(
+            mapOf(Prefs.TODAY_LISTS_CHOICE to ""),
+            mapOf(Prefs.TODAY_LISTS_CHOICE to raw),
+        )
+        assertEquals(raw, merged[Prefs.TODAY_LISTS_CHOICE])
+    }
 }

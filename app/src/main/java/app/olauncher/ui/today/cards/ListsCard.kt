@@ -15,19 +15,17 @@ import app.olauncher.R
 import app.olauncher.data.Prefs
 import app.olauncher.databinding.CardListsBinding
 import app.olauncher.databinding.ItemTodayListRowBinding
+import app.olauncher.databinding.ItemTodayListsHeadingBinding
 import app.olauncher.helper.AppScope
 import app.olauncher.helper.Haptics
 import app.olauncher.helper.UndoMessage
-import app.olauncher.lists.HomeListsLine
 import app.olauncher.lists.Lists
-import app.olauncher.lists.ListsState
 import app.olauncher.lists.ListsStore
-import app.olauncher.lists.TodoList
+import app.olauncher.lists.TodayListsChoice
 import app.olauncher.lists.applyListsUpdate
 import app.olauncher.ui.lists.ListsFragment
 import app.olauncher.ui.today.TodayCard
 import app.olauncher.ui.today.TodayFragment
-import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -36,160 +34,9 @@ import kotlinx.coroutines.withContext
 private const val TAG = "ListsCard"
 
 /**
- * Pure row selection for the Today Lists card: at most [MAX_ROWS] rows, one per
- * list, filled in this order: the Inbox with open items (as a due row when any
- * are due), other lists with items due (today or overdue), one part-way reusable checklist, then the list chosen for
- * the home Lists line (Shopping by default). Dates are compared against the
- * [LocalDate] passed in, never against the clock. The home screen's one line
- * uses [HomeListsLine] instead. Only the Inbox row names an item that can be
- * ticked.
- */
-object ListsCardLines {
-
-    const val MAX_ROWS = 3
-
-    /** One card row; every row opens the list [listId]. */
-    sealed class Row {
-        abstract val listId: String
-        abstract val title: String
-
-        /**
-         * The Inbox with the item its box ticks: the oldest due one, else the
-         * first open one in list order. [dueCount] is zero when nothing is due.
-         */
-        data class Inbox(
-            override val listId: String,
-            override val title: String,
-            val itemId: String,
-            val itemTitle: String,
-            val openCount: Int,
-            val dueCount: Int,
-            val overdue: Boolean,
-        ) : Row()
-
-        /** The chosen list with its open item count. */
-        data class Open(
-            override val listId: String,
-            override val title: String,
-            val openCount: Int,
-        ) : Row()
-
-        /** A list with due items; [itemTitle] and [overdue] describe the oldest one. */
-        data class Due(
-            override val listId: String,
-            override val title: String,
-            val itemId: String,
-            val itemTitle: String,
-            val dueCount: Int,
-            val overdue: Boolean,
-        ) : Row()
-
-        /** A reusable checklist with some items ticked and some still open. */
-        data class Checklist(
-            override val listId: String,
-            override val title: String,
-            val done: Int,
-            val total: Int,
-        ) : Row()
-    }
-
-    /** [chosenListId] is the stored home Lists line choice; blank means the default. */
-    fun select(state: ListsState, today: LocalDate, chosenListId: String): List<Row> {
-        val rows = LinkedHashMap<String, Row>()
-        fun add(row: Row) {
-            if (rows.size < MAX_ROWS && row.listId !in rows) rows[row.listId] = row
-        }
-        val due = dueRows(state, today.toEpochDay())
-        inboxRow(state, due)?.let(::add)
-        due.forEach(::add)
-        partWayChecklists(state).firstOrNull { it.listId !in rows }?.let(::add)
-        val chosen = HomeListsLine.select(state, chosenListId, fallbackTitle = "")
-        chosen.listId?.let { id -> openRow(state, id, chosen.title)?.let(::add) }
-        return rows.values.toList()
-    }
-
-    private fun inboxRow(state: ListsState, due: List<Row.Due>): Row.Inbox? {
-        val inbox = Lists.inbox(state) ?: return null
-        val open = Lists.visibleItems(state, inbox.id).filterNot { it.done }
-        val inboxDue = due.firstOrNull { it.listId == inbox.id }
-        val item = open.firstOrNull { it.id == inboxDue?.itemId } ?: open.firstOrNull() ?: return null
-        return Row.Inbox(
-            listId = inbox.id,
-            title = inbox.title,
-            itemId = item.id,
-            itemTitle = item.title,
-            openCount = open.size,
-            dueCount = inboxDue?.dueCount ?: 0,
-            overdue = inboxDue?.overdue == true,
-        )
-    }
-
-    private fun openRow(state: ListsState, listId: String, title: String): Row.Open? {
-        val open = Lists.openCount(state, listId)
-        return if (open > 0) Row.Open(listId, title, open) else null
-    }
-
-    /** One row per live list with due items, the list with the oldest due item first. */
-    private fun dueRows(state: ListsState, today: Long): List<Row.Due> {
-        val lists = liveLists(state).associateBy { it.id }
-        return state.items
-            .filter { item -> !item.deleted && !item.done && item.dueDay?.let { it <= today } == true }
-            .sortedWith(compareBy({ it.dueDay }, { it.created }, { it.id }))
-            .groupBy { it.listId }
-            .mapNotNull { (listId, items) ->
-                val list = lists[listId] ?: return@mapNotNull null
-                val oldest = items.first()
-                Row.Due(
-                    listId = listId,
-                    title = list.title,
-                    itemId = oldest.id,
-                    itemTitle = oldest.title,
-                    dueCount = items.size,
-                    overdue = oldest.dueDay?.let { it < today } == true,
-                )
-            }
-    }
-
-    /** Part-way checklists, the most recently ticked first. */
-    private fun partWayChecklists(state: ListsState): List<Row.Checklist> =
-        liveLists(state)
-            .filter { Lists.isChecklist(state, it.id) }
-            .mapNotNull { list ->
-                val counts = Lists.itemCounts(state, list.id)
-                if (counts.done == 0 || counts.done == counts.total) return@mapNotNull null
-                val lastTick = Lists.allItems(state, list.id).filter { it.done }.maxOf { it.doneAt ?: 0L }
-                lastTick to Row.Checklist(list.id, list.title, counts.done, counts.total)
-            }
-            .sortedByDescending { (lastTick, _) -> lastTick }
-            .map { (_, row) -> row }
-
-    private fun liveLists(state: ListsState): List<TodoList> =
-        state.lists.filterNot { it.deleted }.sortedBy { it.position }
-}
-
-/**
- * Lets one tick through per [COOLDOWN_MS]: after a tick the next item's box
- * appears in the same place, so the second tap of a double tap must not hit it.
- */
-class ListsCardTickGate {
-    private var lastTick: Long? = null
-
-    /** [now] is a monotonic clock in milliseconds. */
-    fun tryTick(now: Long): Boolean {
-        val last = lastTick
-        if (last != null && now - last < COOLDOWN_MS) return false
-        lastTick = now
-        return true
-    }
-
-    companion object {
-        const val COOLDOWN_MS = 800L
-    }
-}
-
-/**
- * A glance at up to three lists, hidden when there is nothing to show. Only the
- * Inbox row can tick its item; every row opens its list.
+ * A glance at the user's chosen lists, each with a heading and its first few
+ * open items. Every item has its own tick box; every heading and item opens the
+ * list. The card is hidden when none of the chosen lists has an open item.
  */
 object ListsCard : TodayCard {
 
@@ -201,13 +48,14 @@ object ListsCard : TodayCard {
     override val drawsOwnHeader: Boolean = true
 
     var storeProvider: ((Context) -> ListsStore)? = null
-    var todaySupplier: () -> LocalDate = { LocalDate.now() }
 
     fun getStore(context: Context): ListsStore = storeProvider?.invoke(context) ?: ListsStore(context)
 
     /** Reads the local synced store; blocking, so call it off the main thread. */
-    fun rows(context: Context): List<ListsCardLines.Row> =
-        ListsCardLines.select(getStore(context).read(), todaySupplier(), Prefs(context).homeListsId)
+    fun rows(context: Context): List<ListsCardLines.Block> {
+        val choice = TodayListsChoice.decode(Prefs(context).todayListsChoice)
+        return ListsCardLines.select(getStore(context).read(), choice)
+    }
 
     override fun hasContent(context: Context): Boolean = rows(context).isNotEmpty()
 
@@ -263,13 +111,13 @@ internal class ListsCardView(
         job?.cancel()
         job = scope.launch {
             val store = ListsCard.getStore(context)
-            val rows = withContext(Dispatchers.IO) { ListsCard.rows(context) }
-            if (hideIfEmpty && rows.isEmpty()) {
+            val blocks = withContext(Dispatchers.IO) { ListsCard.rows(context) }
+            if (hideIfEmpty && blocks.isEmpty()) {
                 refreshToday()
                 return@launch
             }
             binding.tvCardTitle.setText(R.string.lists_card_title)
-            renderRows(context, store, rows)
+            renderBlocks(context, store, blocks)
         }
     }
 
@@ -277,60 +125,52 @@ internal class ListsCardView(
         (fragment as? TodayFragment)?.refreshCards()
     }
 
-    private fun renderRows(context: Context, store: ListsStore, rows: List<ListsCardLines.Row>) {
+    private fun renderBlocks(context: Context, store: ListsStore, blocks: List<ListsCardLines.Block>) {
         binding.itemsPanel.removeAllViews()
         val inflater = LayoutInflater.from(context)
-        for (row in rows) {
-            val view = ItemTodayListRowBinding.inflate(inflater, binding.itemsPanel, false)
-            val name: String
-            val meta: String
-            when (row) {
-                is ListsCardLines.Row.Inbox -> {
-                    name = context.getString(R.string.lists_card_due_name, row.title, row.itemTitle)
-                    meta = if (row.dueCount > 0) {
-                        dueMeta(context, row.dueCount, row.overdue)
-                    } else {
-                        context.resources.getQuantityString(R.plurals.lists_open_count, row.openCount, row.openCount)
-                    }
-                    view.cbDone.isVisible = true
-                    view.cbDone.contentDescription = context.getString(R.string.lists_item_check_cd, row.itemTitle)
-                    view.cbDone.setOnClickListener {
-                        if (tickGate.tryTick(SystemClock.elapsedRealtime())) {
-                            Haptics.tick(it)
-                            markDone(context, store, row.itemId)
-                        } else {
-                            view.cbDone.isChecked = false
-                        }
-                    }
-                }
-                is ListsCardLines.Row.Open -> {
-                    name = row.title
-                    meta = context.resources.getQuantityString(R.plurals.lists_open_count, row.openCount, row.openCount)
-                }
-                is ListsCardLines.Row.Due -> {
-                    name = context.getString(R.string.lists_card_due_name, row.title, row.itemTitle)
-                    meta = dueMeta(context, row.dueCount, row.overdue)
-                }
-                is ListsCardLines.Row.Checklist -> {
-                    name = row.title
-                    meta = context.getString(R.string.lists_checklist_meta, row.done, row.total)
-                }
-            }
-            view.tvRowName.text = name
-            view.tvRowMeta.text = meta
-            view.root.contentDescription = context.getString(R.string.lists_card_cd, name, meta)
-            view.root.setOnClickListener {
+        for (block in blocks) {
+            val heading = ItemTodayListsHeadingBinding.inflate(inflater, binding.itemsPanel, false)
+            val openCount = context.resources.getQuantityString(
+                R.plurals.lists_open_count,
+                block.openCount,
+                block.openCount,
+            )
+            heading.root.text = context.getString(R.string.lists_card_heading, block.title, openCount)
+            heading.root.contentDescription = context.getString(
+                R.string.lists_card_open_list_cd,
+                context.getString(R.string.lists_card_cd, block.title, openCount),
+            )
+            ViewCompat.setAccessibilityHeading(heading.root, true)
+            heading.root.setOnClickListener {
                 Haptics.tick(it)
-                ListsCard.openLists(fragment, row.listId)
+                ListsCard.openLists(fragment, block.listId)
             }
-            binding.itemsPanel.addView(view.root)
-        }
-    }
+            binding.itemsPanel.addView(heading.root)
 
-    private fun dueMeta(context: Context, dueCount: Int, overdue: Boolean): String = when {
-        dueCount > 1 -> context.resources.getQuantityString(R.plurals.lists_card_due_count, dueCount, dueCount)
-        overdue -> context.getString(R.string.lists_card_overdue)
-        else -> context.getString(R.string.lists_due_today)
+            for (item in block.items) {
+                val view = ItemTodayListRowBinding.inflate(inflater, binding.itemsPanel, false)
+                view.tvRowName.text = item.title
+                view.tvRowMeta.isVisible = false
+                view.cbDone.isVisible = true
+                view.cbDone.isChecked = false
+                view.cbDone.contentDescription = context.getString(R.string.lists_item_check_cd, item.title)
+                view.cbDone.setOnClickListener {
+                    if (tickGate.tryTick(SystemClock.elapsedRealtime())) {
+                        Haptics.tick(it)
+                        markDone(context, store, item.id)
+                    } else {
+                        view.cbDone.isChecked = false
+                    }
+                }
+                view.root.contentDescription =
+                    context.getString(R.string.lists_card_open_item_cd, item.title, block.title)
+                view.root.setOnClickListener {
+                    Haptics.tick(it)
+                    ListsCard.openLists(fragment, block.listId)
+                }
+                binding.itemsPanel.addView(view.root)
+            }
+        }
     }
 
     /** Writes the tick through the store off the main thread, then offers the lists-screen Undo. */

@@ -3,6 +3,8 @@ package app.olauncher.ui.settings
 import app.olauncher.helper.createChoiceDialog
 import app.olauncher.lists.HomeListsLine
 import app.olauncher.lists.ListsStore
+import app.olauncher.lists.TodayListsChoice
+import app.olauncher.ui.today.cards.ListsCardLines
 import app.olauncher.ui.*
 import app.olauncher.ui.SettingsFragment
 import android.app.TimePickerDialog
@@ -388,6 +390,125 @@ internal fun SettingsFragment.showHomeListsChoiceDialog() {
             populateHomeListsChoice()
         }.showRespectingStatusBar()
     }
+}
+
+/**
+ * The row value is the effective choice in the user's order, including the
+ * Shopping fallback. A missing or deleted choice is never written back here.
+ */
+internal fun SettingsFragment.populateTodayListsChoice() {
+    todayListsChoiceJob?.cancel()
+    todayListsChoiceJob = viewLifecycleOwner.lifecycleScope.launch {
+        val store = ListsStore(requireContext())
+        val state = withContext(Dispatchers.IO) { store.read() }
+        if (_binding == null) return@launch
+        val effective = ListsCardLines.effectiveLists(state, TodayListsChoice.decode(prefs.todayListsChoice))
+        val labels = HomeListsLine.choices(state).associate { it.listId to it.label }
+        binding.todayListsChoice.text = if (effective.isEmpty()) {
+            getString(R.string.lists_title)
+        } else {
+            effective.joinToString(", ") { chosen ->
+                val label = labels[chosen.listId] ?: chosen.title
+                getString(R.string.today_lists_choice_value, label, chosen.count)
+            }
+        }
+    }
+}
+
+/**
+ * Picks up to three lists one slot at a time, then the item count for each.
+ * Slot order is the order the card uses; later slots offer "None" to stop,
+ * so the first list always stays chosen and a fourth is never offered.
+ */
+internal fun SettingsFragment.showTodayListsChoiceDialog() {
+    // A double tap must not start a second read or leave a second dialog behind.
+    if (todayListsChoiceJob?.isActive == true || dialog?.isShowing == true) return
+    todayListsChoiceJob = viewLifecycleOwner.lifecycleScope.launch {
+        val store = ListsStore(requireContext())
+        val state = withContext(Dispatchers.IO) { store.read() }
+        if (_binding == null) return@launch
+        val choices = HomeListsLine.choices(state)
+        if (choices.isEmpty()) {
+            requireContext().showToast(R.string.home_lists_no_lists)
+            return@launch
+        }
+        val effective = ListsCardLines.effectiveLists(state, TodayListsChoice.decode(prefs.todayListsChoice))
+        askTodayListsSlot(choices, effective, 0, ArrayList(), LinkedHashMap())
+    }
+}
+
+private fun SettingsFragment.askTodayListsSlot(
+    choices: List<HomeListsLine.Choice>,
+    effective: List<ListsCardLines.ChosenList>,
+    index: Int,
+    chosen: MutableList<HomeListsLine.Choice>,
+    counts: MutableMap<String, Int>,
+) {
+    if (_binding == null) return
+    if (index >= TodayListsChoice.MAX_LISTS) {
+        saveTodayListsChoice(chosen, counts)
+        return
+    }
+    val available = choices.filterNot { list -> chosen.any { it.listId == list.listId } }
+    val current = effective.getOrNull(index)
+    val optional = index > 0
+    val labels = if (optional) {
+        listOf(getString(R.string.today_lists_none)) + available.map { it.label }
+    } else {
+        available.map { it.label }
+    }
+    val currentIndex = available.indexOfFirst { it.listId == current?.listId }
+    val checkedIndex = when {
+        currentIndex < 0 -> -1
+        optional -> currentIndex + 1
+        else -> currentIndex
+    }
+    val alert = requireContext().createChoiceDialog(
+        titleText = getString(R.string.today_lists_slot, index + 1),
+        items = labels,
+        checkedIndex = checkedIndex,
+    ) { picked ->
+        if (_binding == null) return@createChoiceDialog
+        if (optional && picked == 0) {
+            saveTodayListsChoice(chosen, counts)
+            return@createChoiceDialog
+        }
+        val list = available[picked - if (optional) 1 else 0]
+        chosen.add(list)
+        val defaultCount = effective.firstOrNull { it.listId == list.listId }?.count
+            ?: TodayListsChoice.DEFAULT_COUNT
+        val countAlert = requireContext().createChoiceDialog(
+            titleText = getString(R.string.today_lists_items_for, list.label),
+            items = (TodayListsChoice.MIN_COUNT..TodayListsChoice.MAX_COUNT).map { it.toString() },
+            checkedIndex = (defaultCount - TodayListsChoice.MIN_COUNT).coerceIn(
+                0,
+                TodayListsChoice.MAX_COUNT - TodayListsChoice.MIN_COUNT,
+            ),
+        ) { countIndex ->
+            if (_binding == null) return@createChoiceDialog
+            counts[list.listId] = countIndex + TodayListsChoice.MIN_COUNT
+            askTodayListsSlot(choices, effective, index + 1, chosen, counts)
+        }
+        dialog?.dismiss()
+        dialog = countAlert
+        countAlert.showRespectingStatusBar()
+    }
+    dialog?.dismiss()
+    dialog = alert
+    alert.showRespectingStatusBar()
+}
+
+private fun SettingsFragment.saveTodayListsChoice(
+    chosen: List<HomeListsLine.Choice>,
+    counts: Map<String, Int>,
+) {
+    if (_binding == null) return
+    prefs.todayListsChoice = TodayListsChoice.encode(
+        TodayListsChoice.of(chosen.map {
+            TodayListsChoice.entry(it.listId, counts[it.listId] ?: TodayListsChoice.DEFAULT_COUNT)
+        })
+    )
+    populateTodayListsChoice()
 }
 
 internal fun SettingsFragment.populateHomeNextEvent() {
