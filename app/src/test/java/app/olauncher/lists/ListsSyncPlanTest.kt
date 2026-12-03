@@ -19,6 +19,23 @@ class ListsSyncPlanTest {
     // ---- pushOps ----
 
     @Test
+    fun `only someone else's list carries an owner label`() {
+        fun project(id: Long, title: String, owner: String, ownerId: Long) = VikunjaProject(
+            id = id, title = title, hexColor = "", ownerName = owner, position = 0, isArchived = false,
+            ownerId = ownerId,
+        )
+        val pulled = ListsSyncPlan.applyPull(
+            ListsState(),
+            listOf(project(1, "Mine", "Probe User", me.id), project(3, "Theirs", "Probe User", me.id + 1)),
+            emptyList(), complete = true, me = me, now = now,
+        )
+        assertEquals(
+            mapOf("Mine" to "", "Theirs" to "Probe User"),
+            pulled.lists.associate { it.title to it.ownerName },
+        )
+    }
+
+    @Test
     fun `pushOps plans create list, create item, update and delete in that order`() {
         val localList = list("l-local", "Ideas") // no server id, not deleted -> CreateList
         val synced = list("l-sync", "Errands", serverId = 7)

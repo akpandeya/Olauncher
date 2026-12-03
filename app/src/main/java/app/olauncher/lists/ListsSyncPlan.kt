@@ -131,7 +131,7 @@ object ListsSyncPlan {
                     position = project.position,
                     isInbox = false,
                     hexColor = project.hexColor,
-                    ownerName = owner(project, me),
+                    ownerName = owner(project, me, current = ""),
                 )
                 localIdByServerId[project.id] = id
                 continue
@@ -144,7 +144,7 @@ object ListsSyncPlan {
                 title = if (local.dirty) local.title else project.title,
                 position = project.position,
                 hexColor = project.hexColor,
-                ownerName = owner(project, me),
+                ownerName = owner(project, me, current = local.ownerName),
                 dirty = local.dirty && !local.title.equals(project.title, ignoreCase = true),
             )
             localIdByServerId[project.id] = local.id
@@ -300,9 +300,13 @@ object ListsSyncPlan {
         return candidates.firstOrNull { it.title.equals(project.title, ignoreCase = true) }
     }
 
-    /** A project's owner line, falling back to the signed-in user's own name. */
-    private fun owner(project: VikunjaProject, me: VikunjaUser): String =
-        project.ownerName.ifBlank { me.name.ifBlank { me.username } }
+    /** Who else owns the project; blank for the signed-in user's own lists. */
+    private fun owner(project: VikunjaProject, me: VikunjaUser, current: String): String = when {
+        // A run that could not read the user must not relabel anything.
+        me.id == 0L -> current
+        project.ownerId == me.id -> ""
+        else -> project.ownerName
+    }
 
     /** Local dirty fields win; every other field takes the remote task. */
     private fun merge(item: TodoItem, remote: VikunjaTask, localIdByServerId: Map<Long, String>): TodoItem {
