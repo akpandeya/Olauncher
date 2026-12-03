@@ -4,7 +4,6 @@ import app.olauncher.helper.HomeSets
 import app.olauncher.helper.MusicPulse
 import app.olauncher.ui.today.cards.HeldCard
 import app.olauncher.ui.today.cards.NextUpCard
-import app.olauncher.ui.today.cards.NotesCard
 import app.olauncher.ui.today.cards.SavedCard
 import app.olauncher.ui.today.cards.WeatherCard
 import app.olauncher.ui.today.TodayOrder
@@ -163,13 +162,17 @@ data class ProfileSettings(
          *  app), but stored profiles may still list it, so it stays a known key. */
         private const val LEGACY_DRILLS_CARD_KEY = "drills"
 
+        /** The notes card's key. The card and its data are gone, but stored profiles
+         *  may still list the key, so it stays known and keeps its saved choice. */
+        private const val LEGACY_NOTES_CARD_KEY = "notes"
+
         /** The words card's key. The card itself is gone (its screens moved to the web
          *  app, #835 task 06), but stored profiles may still list it, so it stays a known key. */
         private const val LEGACY_WORDS_CARD_KEY = "words"
 
         val KNOWN_CARDS: List<String> = listOf(
             WeatherCard.KEY, NextUpCard.KEY, SavedCard.KEY, HeldCard.KEY,
-            WellbeingCard.KEY, NotesCard.KEY, LEGACY_DRILLS_CARD_KEY, LEGACY_WORDS_CARD_KEY,
+            WellbeingCard.KEY, LEGACY_NOTES_CARD_KEY, LEGACY_DRILLS_CARD_KEY, LEGACY_WORDS_CARD_KEY,
         )
 
         private const val F_HOME_APPS_COUNT = "homeAppsCount"

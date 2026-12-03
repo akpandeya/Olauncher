@@ -13,7 +13,4 @@
     <item
         android:id="@+id/menu_sign_out"
         android:title="@string/lists_sign_out" />
-    <item
-        android:id="@+id/menu_old_notes"
-        android:title="@string/lists_old_notes" />
 </menu>

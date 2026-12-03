@@ -97,6 +97,13 @@ class TodayCardTest {
     }
 
     @Test
+    fun `notes card is no longer listed after notes moved to Lists`() {
+        // Stored panel orders and profiles may still name "notes"; no card is
+        // registered for it, so those keys simply render nothing.
+        assertNull(TodayCards.all.firstOrNull { it.key == "notes" })
+    }
+
+    @Test
     fun `the german web card is the german card on today`() {
         // The words card is gone (#835, task 06); the German card on Today is
         // the web card (task 05).

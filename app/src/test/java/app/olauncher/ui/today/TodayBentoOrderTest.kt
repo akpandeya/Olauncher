@@ -4,7 +4,6 @@ import app.olauncher.ui.today.cards.GermanWebCard
 import app.olauncher.ui.today.cards.HeldCard
 import app.olauncher.ui.today.cards.ListsCard
 import app.olauncher.ui.today.cards.NextUpCard
-import app.olauncher.ui.today.cards.NotesCard
 import app.olauncher.ui.today.cards.SavedCard
 import app.olauncher.ui.today.cards.WeatherCard
 import app.olauncher.ui.today.cards.WellbeingCard
@@ -19,7 +18,7 @@ class TodayBentoOrderTest {
     fun `built-in cards follow the design order`() {
         assertEquals(
             listOf(
-                WeatherCard.KEY, GermanWebCard.KEY, NotesCard.KEY, ListsCard.KEY,
+                WeatherCard.KEY, GermanWebCard.KEY, ListsCard.KEY,
                 WellbeingCard.KEY, SavedCard.KEY, NextUpCard.KEY, HeldCard.KEY,
             ),
             TodayCards.all.map { it.key },
@@ -29,7 +28,7 @@ class TodayBentoOrderTest {
     @Test
     fun `cards with counts or controls in their heading draw it themselves`() {
         val own = TodayCards.all.filter { it.drawsOwnHeader }.map { it.key }.toSet()
-        assertEquals(setOf(NotesCard.KEY, ListsCard.KEY, WellbeingCard.KEY, SavedCard.KEY, HeldCard.KEY), own)
+        assertEquals(setOf(ListsCard.KEY, WellbeingCard.KEY, SavedCard.KEY, HeldCard.KEY), own)
     }
 
     @Test

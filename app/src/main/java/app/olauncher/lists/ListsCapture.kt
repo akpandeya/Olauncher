@@ -1,7 +1,6 @@
 package app.olauncher.lists
 
 import app.olauncher.data.AppModel
-import app.olauncher.helper.Notes
 
 /**
  * The `:s` and `:n` drawer capture into Lists, as a pure function of the
@@ -59,12 +58,12 @@ object ListsCapture {
      * note's `showFrom`.
      */
     fun saveNote(state: ListsState, text: String, dueDay: Long?, now: Long): Outcome {
-        val checklist = if (text.startsWith("[]")) Notes.parseChecklist(text) else null
+        val checklist = if (text.startsWith("[]")) ListsText.parseChecklist(text) else null
         if (checklist != null) {
             val (title, items) = checklist
             val (withList, target) = if (title.isBlank()) state to Lists.inbox(state) else listFor(state, title)
             if (target == null) return Outcome.Unchanged(state)
-            val result = Lists.addMany(withList, target.id, items.map { it.text }, now, dueDay)
+            val result = Lists.addMany(withList, target.id, items, now, dueDay)
             if (result.added == 0) return Outcome.Unchanged(state)
             return Outcome.Added(result.state, target.title, result.added)
         }

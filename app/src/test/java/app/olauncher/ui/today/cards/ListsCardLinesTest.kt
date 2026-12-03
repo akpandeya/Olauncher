@@ -194,4 +194,10 @@ class ListsCardLinesTest {
         assertEquals(1, lines.shoppingCount)
         assertTrue(lines.hasContent)
     }
+
+    @Test
+    fun `home line more suffix shows the hidden count or nothing`() {
+        assertEquals("+2 more", ListsCardLines.moreText(2, "+%d more"))
+        assertNull(ListsCardLines.moreText(0, "+%d more"))
+    }
 }

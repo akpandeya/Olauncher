@@ -141,7 +141,6 @@ class TodayTypeScaleTest {
         val cardLayouts = listOf(
             "src/main/res/layout/card_wellbeing.xml",
             "src/main/res/layout/card_weather.xml",
-            "src/main/res/layout/card_notes.xml",
             "src/main/res/layout/card_lists.xml",
             "src/main/res/layout/card_week.xml",
             "src/main/res/layout/card_saved.xml",

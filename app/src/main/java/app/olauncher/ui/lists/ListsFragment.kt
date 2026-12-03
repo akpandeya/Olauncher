@@ -136,8 +136,7 @@ class ListsFragment : BaseFragment(), OverviewHost {
             format = statusFormat(context),
         )
         val rows = ArrayList<OverviewItem>()
-        // The overflow always shows: it carries the sync menu now, not just the
-        // old-notes link.
+        // The overflow always shows the sync menu.
         rows.add(OverviewItem.Header(line.kind, line.text, dotColor(context, line.kind), true))
         for (list in orderedLists()) {
             rows.add(OverviewItem.Card(list, Lists.openCount(state, list.id), animate = animateCards))
@@ -218,7 +217,6 @@ class ListsFragment : BaseFragment(), OverviewHost {
             menu.findItem(R.id.menu_sign_out).isVisible = credential != null
         }) { item ->
             when (item.itemId) {
-                R.id.menu_old_notes -> findNavController().navigate(R.id.action_listsFragment_to_notesFragment)
                 R.id.menu_sync_now -> ListsSync.requestSoon(context)
                 R.id.menu_connect_sync -> showConnectDialog()
                 R.id.menu_sign_out -> signOut()

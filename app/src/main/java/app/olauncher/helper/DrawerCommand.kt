@@ -2,10 +2,10 @@ package app.olauncher.helper
 
 sealed class DrawerCommand {
     data class SaveWords(val items: List<String>) : DrawerCommand()
-    /** `:s milk, eggs`: items for the Shopping checklist note; empty when nothing usable was typed. */
+    /** `:s milk, eggs`: items for the Shopping list; empty when nothing usable was typed. */
     data class ShopItems(val items: List<String>) : DrawerCommand()
     data class LookUp(val text: String) : DrawerCommand()
-    /** `:t`, `:a`, `:e`, `:n`: [args] is the raw text after the command word; each is handled by its own feature. */
+    /** `:t`, `:a`, `:e`, `:n`: [args] is the raw text after the command word; `:n` captures into Lists. */
     data class Timer(val args: String) : DrawerCommand()
     data class Alarm(val args: String) : DrawerCommand()
     data class Event(val args: String) : DrawerCommand()

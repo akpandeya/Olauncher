@@ -19,11 +19,11 @@ import app.olauncher.databinding.ItemListDoneHeaderBinding
 import app.olauncher.databinding.ItemListEmptyBinding
 import app.olauncher.databinding.ItemListItemBinding
 import app.olauncher.helper.MotionPolicy
-import app.olauncher.helper.Notes
 import app.olauncher.helper.SystemMotion
 import app.olauncher.helper.getColorFromAttr
 import app.olauncher.helper.hapticLongClick
 import app.olauncher.lists.ListRows
+import app.olauncher.lists.ListsText
 import app.olauncher.lists.TodoItem
 import app.olauncher.ui.today.attachPressScale
 import java.time.LocalDate
@@ -190,14 +190,14 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
                     selectChip(context, selected = true, overdue = false)
                 }
                 ListRows.DueKind.OVERDUE -> {
-                    binding.tvDue.text = context.getString(R.string.lists_due_overdue, Notes.dateLabel(date).substringAfter(" "))
+                    binding.tvDue.text = context.getString(R.string.lists_due_overdue, ListsText.dateLabel(date).substringAfter(" "))
                     selectChip(context, selected = false, overdue = true)
                 }
                 ListRows.DueKind.FUTURE -> {
                     binding.tvDue.text = if (dueDay == LocalDate.now().toEpochDay() + 1) {
                         context.getString(R.string.lists_due_tomorrow)
                     } else {
-                        Notes.dateLabel(date)
+                        ListsText.dateLabel(date)
                     }
                     selectChip(context, selected = false, overdue = false)
                 }
@@ -224,11 +224,11 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
             when (row.dueKind) {
                 ListRows.DueKind.TODAY -> parts.add(context.getString(R.string.lists_item_cd_due, context.getString(R.string.lists_due_today)))
                 ListRows.DueKind.OVERDUE -> {
-                    val date = item.dueDay?.let { Notes.dateLabel(LocalDate.ofEpochDay(it)).substringAfter(" ") }.orEmpty()
+                    val date = item.dueDay?.let { ListsText.dateLabel(LocalDate.ofEpochDay(it)).substringAfter(" ") }.orEmpty()
                     parts.add(context.getString(R.string.lists_item_cd_overdue, date))
                 }
                 ListRows.DueKind.FUTURE -> {
-                    val date = item.dueDay?.let { Notes.dateLabel(LocalDate.ofEpochDay(it)) }.orEmpty()
+                    val date = item.dueDay?.let { ListsText.dateLabel(LocalDate.ofEpochDay(it)) }.orEmpty()
                     parts.add(context.getString(R.string.lists_item_cd_due, date))
                 }
                 ListRows.DueKind.NONE -> Unit

@@ -34,7 +34,6 @@ import app.olauncher.data.Prefs
 import app.olauncher.data.ProfileScheduleResolver
 import app.olauncher.data.ThemePack
 import app.olauncher.helper.Haptics
-import app.olauncher.helper.OlDialog
 import app.olauncher.helper.hapticLongClick
 import app.olauncher.helper.HomeSet
 import app.olauncher.helper.HomeSets
@@ -102,7 +101,6 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
     internal val musicTick = Runnable { refreshContextLine() }
     internal var contextItem: ContextItem? = null
     internal var nextEventId: Long? = null
-    internal var notesDialog: OlDialog? = null
     internal var contextJob: Job? = null
     internal var noteLineJob: Job? = null
     internal var wallpaperColorsListener: WallpaperManager.OnColorsChangedListener? = null
@@ -178,7 +176,7 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         registerBatteryReceiver()
         startContextLine()
         populateNextEventLine()
-        populateNoteLine()
+        populateListsLine()
         // Fixes a missed wind-down start/end (grey wallpaper, whole-phone grey) and reschedules.
         if (prefs.windDown || prefs.windDownGreyApplied || prefs.systemGreySaved != null) {
             WindDownWorker.syncAsync(requireContext())
@@ -236,7 +234,7 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
             R.id.weather -> openWeatherApp()
             R.id.contextLine -> openContextItem()
             R.id.nextEventLine -> openNextEvent()
-            R.id.noteLine -> markTopNoteDone()
+            R.id.noteLine -> markTopListsItemDone()
             R.id.noteMore -> openToday()
             R.id.setDefaultLauncher -> viewModel.resetLauncherLiveData.call()
             R.id.tvScreenTime -> openScreenTimeDigitalWellbeing()
@@ -375,10 +373,6 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         binding.nextEventLine.setOnClickListener(this)
         binding.noteLine.setOnClickListener(this)
         binding.noteMore.setOnClickListener(this)
-        binding.noteLine.setOnLongClickListener {
-            showNotesDialog()
-            true
-        }
         binding.clock.hapticLongClick { onLongClick(binding.clock) }
         binding.clockWords.hapticLongClick { onLongClick(binding.clockWords) }
         binding.date.setOnLongClickListener(this)
@@ -914,8 +908,6 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
 
 
     override fun onDestroyView() {
-        notesDialog?.dismiss()
-        notesDialog = null
         glowAnimator?.cancel()
         glowAnimator = null
         // The next view starts without a glow background, so forget what was drawn.

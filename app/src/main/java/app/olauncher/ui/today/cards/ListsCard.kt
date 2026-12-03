@@ -22,6 +22,7 @@ import app.olauncher.lists.TodoItem
 import app.olauncher.lists.applyListsUpdate
 import app.olauncher.ui.today.TodayCard
 import java.time.LocalDate
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -30,7 +31,7 @@ import kotlinx.coroutines.withContext
 private const val TAG = "ListsCard"
 
 /**
- * Pure selection for the Today Lists card and the home note line. The Inbox
+ * Pure selection for the Today Lists card and the home Lists line. The Inbox
  * supplies the soonest open items (overdue or due today, then undated); a
  * separate open count comes from the Shopping list. All dates are compared
  * against the [LocalDate] passed in, never against the clock, so this is unit
@@ -77,6 +78,10 @@ object ListsCardLines {
 
     /** Same as [select]; lets callers read `ListsCardLines(state, today)`. */
     operator fun invoke(state: ListsState, today: LocalDate): Lines = select(state, today)
+
+    /** "+2 more" for the home line, built from [format]; null when nothing is hidden. */
+    fun moreText(count: Int, format: String): String? =
+        if (count > 0) String.format(Locale.ROOT, format, count) else null
 }
 
 /** The open Inbox items due now and the Shopping open count; hidden when it has neither. */
@@ -151,7 +156,7 @@ internal class ListsCardView(
         binding.itemsPanel.removeAllViews()
         val inflater = LayoutInflater.from(context)
         for (item in items) {
-            val box = inflater.inflate(R.layout.item_note_checkbox, binding.itemsPanel, false) as CheckBox
+            val box = inflater.inflate(R.layout.item_list_checkbox, binding.itemsPanel, false) as CheckBox
             box.text = item.title
             box.isChecked = false
             box.setOnClickListener {

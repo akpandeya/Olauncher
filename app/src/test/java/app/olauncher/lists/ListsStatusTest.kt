@@ -1,6 +1,5 @@
 package app.olauncher.lists
 
-import app.olauncher.helper.Notes
 import java.time.LocalDate
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
@@ -88,7 +87,7 @@ class ListsStatusTest {
     fun `an older sync falls back to the short date`() {
         val lastSync = now - 30 * 3_600_000L
         val day = java.time.Instant.ofEpochMilli(lastSync).atZone(zone).toLocalDate()
-        assertEquals("Synced · " + Notes.dateLabel(day), line(lastSync = lastSync).text)
+        assertEquals("Synced · " + ListsText.dateLabel(day), line(lastSync = lastSync).text)
     }
 
     @Test

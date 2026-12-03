@@ -98,7 +98,7 @@ class TodayFragment : BaseFragment() {
         binding.addWidget.setOnClickListener { todayWidgets.add() }
         StatusBarFade.attach(binding.statusBarFade)
         initSwipeTouchListener()
-        // Lift the page above the keyboard so the Add note field stays visible.
+        // Lift the page above the keyboard so the item field stays visible.
         binding.todayScrollView.clipToPadding = false
         ViewCompat.setOnApplyWindowInsetsListener(binding.todayScrollView) { v, insets ->
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())

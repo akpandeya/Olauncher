@@ -176,6 +176,24 @@ class TodayOrderTest {
     }
 
     @Test
+    fun `aStoredOrderThatStillListsTheRemovedNotesCardKeepsTheRemainingOrder`() {
+        // The notes card is gone (its data moved to Lists); a saved panel order
+        // may still contain the key. The stale key must not reorder the others.
+        val split = TodayOrder.arrange(
+            cards = listOf(
+                Ranked("weather", 50),
+                Ranked("lists", 49),
+                Ranked("wellbeing", 48),
+            ),
+            savedOrder = listOf("wellbeing", "notes", "weather"),
+            pinnedKeys = emptySet(),
+            smart = false,
+        )
+
+        assertEquals(listOf("wellbeing", "weather", "lists"), split.stacked)
+    }
+
+    @Test
     fun smartWidgetOrderUsesPriorityAfterSavedOrderAndKeepsPinnedKeysAtTop() {
         val pinnedWidget = TodayOrder.widgetKey(12)
         val lowerWidget = TodayOrder.widgetKey(34)

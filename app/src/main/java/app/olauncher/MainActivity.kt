@@ -59,6 +59,7 @@ import app.olauncher.helper.PracticeWorker
 import app.olauncher.databinding.DialogOnboardingDefaultBinding
 import app.olauncher.helper.BackRules
 import app.olauncher.helper.HomeAppHelper
+import app.olauncher.helper.LegacyNotesCleanup
 import app.olauncher.helper.Onboarding
 import app.olauncher.helper.OnboardingState
 import app.olauncher.helper.OnboardingStep
@@ -188,6 +189,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         prefs = Prefs(this)
+        // The Notes feature is gone; clear any entries restored from an old backup.
+        LegacyNotesCleanup.clearStoredNotes({ prefs.notesJson }, { prefs.notesJson = it })
         prefs.checkRollovers()
         UsageSnapshotWorker.syncWithDistractingApps(this, prefs.distractingApps)
         WordCaptureActivity.setEnabled(this, prefs.germanEnabled, WordLookup.isLookupAllowed(prefs.germanEnabled, prefs.germanLookup))
