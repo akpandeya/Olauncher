@@ -361,6 +361,17 @@ class VikunjaApiTest {
     }
 
     @Test
+    fun `deleteTask labels its empty request as JSON`() = runBlocking {
+        // Android labels an unlabelled DELETE as a form post, which Vikunja answers with 415.
+        val api = canned(Response(204)).api
+        api.deleteTask(TEST_TOKEN, 2L)
+        val connection = api.connections.single()
+        assertEquals("DELETE", connection.requestMethod)
+        assertEquals("application/json", connection.getRequestProperty("Content-Type"))
+        assertEquals("", connection.writtenBody())
+    }
+
+    @Test
     fun `deleteTask counts the captured 200 and a 404 as success`() = runBlocking {
         assertEquals(
             VResult.Ok::class,

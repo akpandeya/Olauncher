@@ -281,8 +281,12 @@ open class VikunjaApi(baseUrl: String, private val zone: ZoneId = ZoneId.systemD
             connection.instanceFollowRedirects = false
             connection.setRequestProperty("Accept", "application/json")
             auth?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
-            if (bodyJson != null) {
+            // Android labels an unlabelled DELETE as a form post even with no
+            // body, and Vikunja rejects form posts with 415. Always say JSON.
+            if (bodyJson != null || method == "DELETE") {
                 connection.setRequestProperty("Content-Type", "application/json")
+            }
+            if (bodyJson != null) {
                 connection.doOutput = true
                 connection.outputStream.use { it.write(bodyJson.toByteArray(Charsets.UTF_8)) }
             }
