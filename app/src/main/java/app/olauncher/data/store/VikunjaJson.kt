@@ -70,12 +70,16 @@ object VikunjaJson {
     /** The server's sentinel for "no timestamp". */
     const val ZERO_TIME = "0001-01-01T00:00:00Z"
 
-    /** Parses a project list body; null when the body is not a project array. */
+    /**
+     * Parses a project list body; null when the body is not a project array.
+     * Entries with an id <= 0 (Favorites, saved filters) are pseudo projects:
+     * they are skipped, not failed — one of them must not brick the read.
+     */
     fun parseProjects(body: String): List<VikunjaProject>? {
         val array = jsonArrayOrNull(body) ?: return null
         val projects = ArrayList<VikunjaProject>(array.length())
         for (i in 0 until array.length()) {
-            val project = array.optJSONObject(i)?.let { parseProject(it) } ?: return null
+            val project = array.optJSONObject(i)?.let { parseProject(it) } ?: continue
             projects.add(project)
         }
         return projects

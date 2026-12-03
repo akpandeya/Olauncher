@@ -49,24 +49,29 @@ class VikunjaConnectTest {
     }
 
     private class FakeStorage : VikunjaConnectStorage {
+        val calls = ArrayList<String>()
         var credential: VikunjaCredential? = null
         var baseUrl: String? = null
         var lapsedCleared = false
         var serverKey: String? = null
 
         override fun saveCredential(credential: VikunjaCredential) {
+            calls += "saveCredential"
             this.credential = credential
         }
 
         override fun saveBaseUrl(baseUrl: String) {
+            calls += "saveBaseUrl"
             this.baseUrl = baseUrl
         }
 
         override fun clearLapsed() {
+            calls += "clearLapsed"
             lapsedCleared = true
         }
 
         override fun onSignIn(serverKey: String) {
+            calls += "onSignIn"
             this.serverKey = serverKey
         }
     }
@@ -172,6 +177,34 @@ class VikunjaConnectTest {
         val second = connect.connect("todo.example.com", "probe-user", "probe-pass", "123456", "Test Model", now)
         assertTrue(second is ConnectResult.Connected)
         assertEquals("123456", api.logins.last().second)
+    }
+
+    @Test
+    fun `a rejected passcode re-asks for the second factor like a required one`() = runBlocking {
+        val api = FakeApi(loginResult = LoginResult.TotpInvalid)
+        val storage = FakeStorage()
+        val result = VikunjaConnect(api, storage).connect(
+            "todo.example.com", "probe-user", "probe-pass", "123456", "Test Model", now,
+        )
+        assertEquals(ConnectResult.TotpRequired, result)
+        assertNull("nothing is saved on a rejected code", storage.credential)
+    }
+
+    @Test
+    fun `the server key lowercases the username and the state resets before the pairing is saved`() = runBlocking {
+        val api = FakeApi()
+        val storage = FakeStorage()
+        val result = VikunjaConnect(api, storage).connect(
+            "todo.example.com", "Probe-User", "probe-pass", null, "Test Model", now,
+        )
+        val connected = result as ConnectResult.Connected
+        // One key per account, whatever case it was signed in under.
+        assertEquals("todo.example.com|probe-user", connected.serverKey)
+        assertEquals("Probe-User", storage.credential?.username)
+        // The lists state is reset BEFORE the credential, base URL or lapsed
+        // flag exist, so no run can sync against the new pairing while the
+        // old account's server ids are still set.
+        assertEquals(listOf("onSignIn", "saveCredential", "saveBaseUrl", "clearLapsed"), storage.calls)
     }
 
     @Test

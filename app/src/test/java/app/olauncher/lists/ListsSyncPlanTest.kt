@@ -253,12 +253,50 @@ class ListsSyncPlanTest {
         assertTrue("its clean synced item was removed with it", pulled.items.none { it.id == "i-clean" })
         val dirty = pulled.items.first { it.id == "i-dirty" }
         assertEquals("l-inbox", dirty.listId)
-        assertTrue(ItemField.LIST in dirty.dirtyFields)
+        // The server deleted the project, so the task is gone with it: the
+        // item is re-created in the Inbox, not pointed at a dead row.
+        assertNull("no stale server id", dirty.serverId)
+        assertFalse(dirty.createAttempted)
+        assertEquals("", dirty.serverUpdated)
+        assertEquals(ItemField.ALL, dirty.dirtyFields)
+        assertEquals(now, dirty.updated)
         assertTrue("the local edit survives the move", ItemField.TITLE in dirty.dirtyFields)
         val unsynced = pulled.items.first { it.id == "i-unsynced" }
         assertEquals("l-inbox", unsynced.listId)
         assertTrue(ItemField.LIST in unsynced.dirtyFields)
         assertEquals("the tombstone is left for its push", "l-errands", pulled.items.first { it.id == "i-tomb" }.listId)
+    }
+
+    @Test
+    fun `a vanished list keeps no server id so the project can come back`() {
+        val inbox = list("l-inbox", "Inbox", isInbox = true)
+        val errands = list("l-errands", "Errands", serverId = 7)
+        val state = ListsState(lists = listOf(inbox, errands))
+        // The server has no project 7 any more.
+        val vanished = ListsSyncPlan.applyPull(state, listOf(project(8, "Inbox")), emptyList(), true, me, now)
+        val gone = vanished.lists.first { it.id == "l-errands" }
+        assertTrue(gone.deleted)
+        assertNull("a vanished (not user-deleted) list keeps no server id", gone.serverId)
+        // The project returns: nothing blocks it as a user delete, so the
+        // list exists again, linked to the project.
+        val back = ListsSyncPlan.applyPull(vanished, listOf(project(7, "Errands"), project(8, "Inbox")), emptyList(), true, me, now)
+        assertTrue(back.lists.any { it.serverId == 7L && !it.deleted && it.title == "Errands" })
+    }
+
+    @Test
+    fun `pseudo projects with a non-positive id are skipped`() {
+        val favorites = list("l-fav", "Favorites") // local list, no server id
+        val inbox = list("l-inbox", "Inbox", isInbox = true)
+        val state = ListsState(lists = listOf(favorites, inbox))
+        val remote = listOf(
+            project(-1, "Favorites"),
+            project(0, "Saved filter"),
+            project(7, "Errands"),
+        )
+        val pulled = ListsSyncPlan.applyPull(state, remote, emptyList(), true, me, now)
+        assertNull("the Favorites pseudo project links nothing", pulled.lists.first { it.id == "l-fav" }.serverId)
+        assertTrue(pulled.lists.none { it.serverId == -1L || it.serverId == 0L })
+        assertTrue(pulled.lists.any { it.serverId == 7L })
     }
 
     @Test
@@ -306,6 +344,20 @@ class ListsSyncPlanTest {
         val orphan = item("i-orphan", "l-sync", "Buy oat milk", created = created, updated = created, createAttempted = true)
         val match = task(55, 7, "buy OAT milk", createdMillis = created - 5 * 60 * 1000)
         assertEquals(match, ListsSyncPlan.adoptOrphanCreate(orphan, listOf(match)))
+    }
+
+    @Test
+    fun `adoption matches the title the create actually sent, even after a rename`() {
+        val orphan = item("i-orphan", "l-sync", "Buy TWO oat milk", created = now, updated = now, createAttempted = true)
+            .copy(createAttemptedTitle = "Buy oat milk")
+        val sent = task(55, 7, "buy OAT milk", createdMillis = now - 60_000)
+        assertEquals(sent, ListsSyncPlan.adoptOrphanCreate(orphan, listOf(sent)))
+        // Rows titled like neither the sent nor the current title do not match.
+        assertNull(ListsSyncPlan.adoptOrphanCreate(orphan, listOf(task(56, 7, "Buy bread", createdMillis = now - 60_000))))
+        // An old file without the field falls back to the current title.
+        val legacy = orphan.copy(createAttemptedTitle = "")
+        val legacyMatch = task(57, 7, "Buy TWO oat milk", createdMillis = now - 60_000)
+        assertEquals(legacyMatch, ListsSyncPlan.adoptOrphanCreate(legacy, listOf(legacyMatch)))
     }
 
     @Test

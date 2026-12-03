@@ -8,6 +8,8 @@ import app.olauncher.data.store.VResult
 import app.olauncher.data.store.VikunjaApi
 import app.olauncher.data.store.VikunjaCredentialStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -47,6 +49,10 @@ class VikunjaApiSync(private val api: VikunjaApi) : ListsSyncApi {
  * ends the run at once (there is nothing to sync with). The token answers
  * 401: the sign-in is lapsed, the credential is deleted and the periodic
  * work is cancelled — signing in again re-schedules everything.
+ *
+ * The one-off chain and the periodic run answer to the same
+ * [SYNC_LOCK], so two runs can never interleave: a create stamped by one
+ * run is seen by the next, and an item can never be created twice.
  */
 class ListsSyncWorker(
     appContext: Context,
@@ -54,12 +60,18 @@ class ListsSyncWorker(
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        SYNC_LOCK.withLock {
+            runLocked()
+        }
+    }
+
+    private suspend fun runLocked(): Result {
         val context = applicationContext
         val prefs = Prefs(context)
         val base = prefs.vikunjaBaseUrl
-        if (base.isBlank()) return@withContext Result.success()
+        if (base.isBlank()) return Result.success()
         val credential = VikunjaCredentialStore(context).read()
-            ?: return@withContext Result.success()
+            ?: return Result.success()
         val runner = ListsSyncRunner(
             api = VikunjaApiSync(VikunjaApi(base)),
             store = ListsStore(context),
@@ -79,5 +91,10 @@ class ListsSyncWorker(
             ListsSyncRunner.Outcome.SYNCED, ListsSyncRunner.Outcome.LAPSED -> Result.success()
             ListsSyncRunner.Outcome.RETRY -> Result.retry()
         }
+    }
+
+    companion object {
+        /** One lock for every sync run, so one-off and periodic work never overlap. */
+        private val SYNC_LOCK = Mutex()
     }
 }

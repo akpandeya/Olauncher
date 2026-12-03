@@ -26,8 +26,10 @@ interface VikunjaConnectApi {
 
 /**
  * Where a finished sign-in is recorded. The Android-side implementation
- * writes the encrypted credential file, the base-URL pref and the lists
- * state's server key; unit tests capture the calls.
+ * resets the lists state's server key FIRST (the account switch clears every
+ * server id before anything can sync against the new pairing), then writes
+ * the encrypted credential file, the base-URL pref and the cleared lapsed
+ * flag; unit tests capture the calls.
  */
 interface VikunjaConnectStorage {
     fun saveCredential(credential: VikunjaCredential)
@@ -74,7 +76,7 @@ sealed class ConnectResult {
  * scopes the sync needs ([TokenPermissions.choose]), create an API token
  * named for this device that expires in a year, and record the pairing:
  * credential, base URL, lapsed flag cleared and the lists state's server
- * key (`host|username`) reset — so a different account starts clean while
+ * key (`host|lowercased username`) reset before the pairing is saved — so a different account starts clean while
  * the same account again keeps every server id.
  *
  * The password exists only inside this call, on its way to [VikunjaConnectApi.login];
@@ -108,7 +110,10 @@ class VikunjaConnect(
         val jwt = when (val login = api.login(base, username.trim(), password, totpPasscode)) {
             is LoginResult.Ok -> login.jwt
             LoginResult.InvalidCredentials -> return ConnectResult.InvalidCredentials
-            LoginResult.TotpRequired -> return ConnectResult.TotpRequired
+            // A required or a rejected second factor both re-ask for the
+            // code: the credentials reached the server, only the passcode
+            // was wrong.
+            LoginResult.TotpRequired, LoginResult.TotpInvalid -> return ConnectResult.TotpRequired
             LoginResult.RateLimited -> return ConnectResult.RateLimited
             is LoginResult.ServerError -> return ConnectResult.ServerError(login.status)
             is LoginResult.NetworkError -> return ConnectResult.NetworkError
@@ -137,11 +142,16 @@ class VikunjaConnect(
             username = username.trim(),
             tokenId = created.second,
         )
+        // The account switch resets the lists state (every server id cleared)
+        // BEFORE the pairing is saved, so no sync run can start against the
+        // new credential while the old account's server ids are still set.
+        // The username is lower-cased in the key, so the same account signed
+        // in under any case maps to one key.
+        val serverKey = host + "|" + credential.username.lowercase()
+        storage.onSignIn(serverKey)
         storage.saveCredential(credential)
         storage.saveBaseUrl(base)
         storage.clearLapsed()
-        val serverKey = host + "|" + credential.username
-        storage.onSignIn(serverKey)
         return ConnectResult.Connected(credential.username, host, serverKey)
     }
 

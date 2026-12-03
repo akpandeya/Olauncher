@@ -97,6 +97,7 @@ class ListsTest {
                     dirtyFields = setOf(ItemField.NOTE, ItemField.DUE),
                     deleted = true,
                     createAttempted = true,
+                    createAttemptedTitle = "Sent title",
                     serverUpdated = "w-3",
                 ),
                 TodoItem(id = "i-bbb", listId = "l-bbb", title = "open", created = 5L, updated = 6L),
@@ -141,6 +142,18 @@ class ListsTest {
         assertEquals(2, state.version)
         assertEquals("k", state.serverKey)
         assertEquals(42L, state.lastSyncOk)
+    }
+
+    @Test
+    fun `an old file without createAttemptedTitle loads with an empty sent title`() {
+        val json = """
+            {"version": 1, "items": [
+              {"id": "i-1", "listId": "l-1", "title": "t", "created": 3, "updated": 4, "createAttempted": true}
+            ]}
+        """.trimIndent()
+        val item = ListsCodec.decode(json).items.single()
+        assertEquals("", item.createAttemptedTitle)
+        assertTrue(item.createAttempted)
     }
 
     @Test
@@ -405,6 +418,26 @@ class ListsTest {
         assertEquals("before", Lists.restoreItem(state, snapshot, 5L).items.single().title)
         val readded = Lists.restoreItem(baseState(), snapshot, 5L).items.single()
         assertEquals("before", readded.title)
+        // A row that no longer exists comes back as a NEW item.
+        assertNull(readded.serverId)
+        assertEquals(ItemField.ALL, readded.dirtyFields)
+        assertFalse(readded.deleted)
+        assertEquals(5L, readded.updated)
+    }
+
+    @Test
+    fun `restoreItem re-adds a row the sync removed as a brand new item`() {
+        // A snapshot from before the sync may carry an identity the server
+        // no longer honours; the re-added row must not resurrect it.
+        val snapshot = syncedItem("i-gone", localList.id, "old").copy(serverUpdated = "w-1")
+        val restored = Lists.restoreItem(baseState(), snapshot, 50L).items.single()
+        assertEquals("old", restored.title)
+        assertNull(restored.serverId)
+        assertFalse(restored.createAttempted)
+        assertEquals("", restored.serverUpdated)
+        assertEquals(ItemField.ALL, restored.dirtyFields)
+        assertFalse(restored.deleted)
+        assertEquals(50L, restored.updated)
     }
 
     @Test
@@ -469,7 +502,9 @@ class ListsTest {
         val restored = Lists.restoreList(afterDelete, localList, listOf(itemA, itemB), 10L)
         assertEquals(localList.id, restored.lists.first { it.id == localList.id }.id)
         assertEquals(setOf("i-a", "i-b"), restored.items.map { it.id }.toSet())
-        assertEquals(1_250L, restored.items.first { it.id == "i-a" }.updated)
+        // The re-added rows are new items, stamped with the restore time.
+        assertEquals(10L, restored.items.first { it.id == "i-a" }.updated)
+        assertEquals(ItemField.ALL, restored.items.first { it.id == "i-a" }.dirtyFields)
     }
 
     @Test
@@ -489,6 +524,30 @@ class ListsTest {
         assertEquals(item.serverId, restoredItem.serverId)
         assertEquals(item.serverUpdated, restoredItem.serverUpdated)
         assertEquals(50L, restoredItem.updated)
+    }
+
+    @Test
+    fun `restoreList re-adds a vanished list row as a new local list`() {
+        // The server deleted the list and the sync removed the row: the undo
+        // brings it back as a new local list, without the stale identity.
+        val snapshot = shopping.copy(serverId = 42L, deleted = false)
+        val restored = Lists.restoreList(baseState(lists = listOf(inbox)), snapshot, emptyList(), 7L)
+        val list = restored.lists.first { it.id == shopping.id }
+        assertFalse(list.deleted)
+        assertNull("the snapshot's server id is worthless now", list.serverId)
+        assertTrue(list.dirty)
+    }
+
+    @Test
+    fun `restoreList un-tombstones a vanished list without a stale server id`() {
+        // A list the sync tombstoned as vanished (deleted, no server id).
+        val vanished = shopping.copy(deleted = true, serverId = null)
+        val state = baseState(lists = listOf(inbox, vanished))
+        val restored = Lists.restoreList(state, shopping, emptyList(), 7L)
+        val list = restored.lists.first { it.id == shopping.id }
+        assertFalse(list.deleted)
+        assertNull(list.serverId)
+        assertTrue(list.dirty)
     }
 
     @Test

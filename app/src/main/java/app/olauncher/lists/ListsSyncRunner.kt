@@ -41,7 +41,11 @@ fun interface ListsClock {
 
 /**
  * One two-way sync run, Context-free and fully injectable: push first, then
- * pull. Every server result is applied at once through [ListsSyncStore.update]
+ * pull. The push starts with a link step: when a non-deleted local list has
+ * no server id yet, the server's projects are read first and matched by
+ * title, so the very first run after a connect adopts the server's own
+ * Inbox/Shopping instead of creating them a second time. Every server
+ * result is applied at once through [ListsSyncStore.update]
  * (which re-reads the current state inside the update), so a mutation that
  * lands while a call is in flight is never overwritten — an item's dirty
  * fields are cleared only if the item's `updated` stamp is unchanged since it
@@ -49,8 +53,9 @@ fun interface ListsClock {
  * between the two can never create a row twice without an adoption check.
  *
  * Errors: unauthorized ends the run ([Outcome.LAPSED], the caller drops the
- * credential); a network failure or 5xx retries the whole run
- * ([Outcome.RETRY]); any other 4xx on one op skips that op, records it in
+ * credential); a network failure, a 5xx or any failed read retries the whole
+ * run ([Outcome.RETRY]) - a read the run could not make must never end as a
+ * success; any other 4xx on one WRITE op skips that op, records it in
  * [ListsState.failed] (capped at [Lists.MAX_FAILED]) and continues. A pull
  * that could only read part of the server (the pagination cap was hit — a
  * failed page aborts the whole read, so no half-fetched data is ever
@@ -103,14 +108,57 @@ class ListsSyncRunner(
 
     private suspend fun push(token: String, onUnauthorized: () -> Unit): Step {
         val failures = ArrayList<String>()
-        val ops = ListsSyncPlan.pushOps(store.read())
+        var state = store.read()
+
+        // First sync after a connect: a non-deleted list without a server id
+        // (the seeded Inbox/Shopping) may already exist on the server under
+        // the same title. Link the local lists to the server's projects
+        // BEFORE planning the push, so nothing the server already has is
+        // created — and created again. `complete = false`, so this apply
+        // removes nothing; a pull that could only read part of the server
+        // never does.
+        if (state.lists.any { !it.deleted && it.serverId == null }) {
+            when (val r = api.projects(token)) {
+                is VResult.Ok -> {
+                    val projects = r.body?.let { VikunjaJson.parseProjects(it) } ?: return Step.RETRY
+                    state = store.update { s ->
+                        ListsSyncPlan.applyPull(
+                            s,
+                            projects,
+                            emptyList(),
+                            complete = false,
+                            me = VikunjaUser(id = 0, username = "", name = ""),
+                            now = clock.now(),
+                        )
+                    }
+                }
+                VResult.Unauthorized -> {
+                    onUnauthorized()
+                    return Step.UNAUTHORIZED
+                }
+                // A read the run could not make must never push blind and
+                // look like a success afterwards: retry the whole run.
+                is VResult.Network, is VResult.Http, is VResult.NotFound -> return Step.RETRY
+            }
+        }
+
+        val ops = ListsSyncPlan.pushOps(state)
 
         // A create that was attempted before may already be on the server; a
         // fresh task read feeds the adoption check instead of creating again.
+        // The same read settles tombstones of unconfirmed creates (deleted,
+        // no server id, create attempted): the create may have landed, so the
+        // server row is looked for and deleted, never left to be re-imported
+        // as a second local item.
         var adoptionTasks: List<VikunjaTask>? = null
-        if (ops.any { it is ListsSyncPlan.PushOp.CreateItem && it.item.createAttempted }) {
+        val unconfirmedDeletes = state.items.filter { it.deleted && it.serverId == null && it.createAttempted }
+        if (ops.any { it is ListsSyncPlan.PushOp.CreateItem && it.item.createAttempted } ||
+            unconfirmedDeletes.isNotEmpty()
+        ) {
             when (val r = api.tasks(token)) {
-                is VResult.Ok -> adoptionTasks = VikunjaJson.parseTasks(r.body!!, zone) ?: emptyList()
+                is VResult.Ok -> {
+                    adoptionTasks = r.body?.let { VikunjaJson.parseTasks(it, zone) } ?: return Step.RETRY
+                }
                 VResult.Unauthorized -> {
                     onUnauthorized()
                     return Step.UNAUTHORIZED
@@ -118,7 +166,7 @@ class ListsSyncRunner(
                 // Without the task read the create cannot be checked for
                 // adoption; retry instead of risking a duplicate.
                 is VResult.Network -> return Step.RETRY
-                is VResult.Http -> if (r.code >= 500) return Step.RETRY
+                is VResult.Http -> return Step.RETRY
                 is VResult.NotFound -> adoptionTasks = emptyList()
             }
         }
@@ -133,8 +181,67 @@ class ListsSyncRunner(
                 }
             }
         }
+        for (tombstone in unconfirmedDeletes) {
+            when (resolveUnconfirmedDelete(token, tombstone, adoptionTasks, failures)) {
+                Step.CONTINUE -> {}
+                Step.RETRY -> return Step.RETRY
+                Step.UNAUTHORIZED -> {
+                    onUnauthorized()
+                    return Step.UNAUTHORIZED
+                }
+            }
+        }
         store.update { it.copy(failed = failures.take(Lists.MAX_FAILED)) }
         return Step.CONTINUE
+    }
+
+    /**
+     * A tombstone of a create that was attempted but never confirmed. The
+     * create may have landed on the server anyway, and the tombstone's
+     * delete cannot be pushed (the server was never told about the row).
+     * The adoption read says which tasks exist: a match IS the lost create,
+     * so it is deleted on the server. Either way the tombstone drops - the
+     * task was deleted, or it never existed - so the pull can never
+     * re-import it as a second local row.
+     */
+    private suspend fun resolveUnconfirmedDelete(
+        token: String,
+        tombstone: TodoItem,
+        adoptionTasks: List<VikunjaTask>?,
+        failures: MutableList<String>,
+    ): Step {
+        // The plan is a snapshot; a restore during the run keeps the item.
+        val current = store.read().items.firstOrNull { it.id == tombstone.id }
+        if (current == null || !current.deleted || current.serverId != null) return Step.CONTINUE
+        if (adoptionTasks == null) {
+            // The task read failed; the tombstone waits for the next run.
+            failures.add(tombstone.id)
+            return Step.CONTINUE
+        }
+        val state = store.read()
+        val linked = state.items.mapNotNullTo(HashSet()) { it.serverId }
+        val projectId = state.lists.firstOrNull { it.id == current.listId }?.serverId
+        val candidates = adoptionTasks.filter { task ->
+            task.id !in linked && (projectId == null || task.projectId == projectId)
+        }
+        val found = ListsSyncPlan.adoptOrphanCreate(current, candidates)
+        if (found == null) {
+            store.update { s -> s.copy(items = s.items.filterNot { it.id == tombstone.id && it.deleted }) }
+            return Step.CONTINUE
+        }
+        return when (val r = api.deleteTask(token, found.id)) {
+            // A 404 counts as success: the row is already gone.
+            is VResult.Ok, is VResult.NotFound -> {
+                store.update { s -> s.copy(items = s.items.filterNot { it.id == tombstone.id && it.deleted }) }
+                Step.CONTINUE
+            }
+            VResult.Unauthorized -> Step.UNAUTHORIZED
+            is VResult.Http -> if (r.code >= 500) Step.RETRY else {
+                failures.add(tombstone.id)
+                Step.CONTINUE
+            }
+            is VResult.Network -> Step.RETRY
+        }
     }
 
     private suspend fun runOp(
@@ -240,6 +347,12 @@ class ListsSyncRunner(
         failures: MutableList<String>,
     ): Step {
         if (item.createAttempted) {
+            if (adoptionTasks == null) {
+                // The server's tasks were not read, so the create cannot be
+                // checked for adoption: skip it rather than risk a duplicate.
+                failures.add(item.id)
+                return Step.CONTINUE
+            }
             val adopted = adopt(item, adoptionTasks)
             if (adopted != null) {
                 store.update { s ->
@@ -258,12 +371,18 @@ class ListsSyncRunner(
         if (list.deleted || list.serverId == null) return Step.CONTINUE
         val projectId = list.serverId
         // The list still exists locally: stamp the create attempt BEFORE the
-        // call, so a crash after it cannot silently create the row twice.
+        // call, so a crash after it cannot silently create the row twice. The
+        // title being sent is stored too, so a later adoption can recognize
+        // the row even if the local title was edited in between.
         val before = store.read().items.firstOrNull { it.id == item.id }
-        if (before == null || before.deleted) return Step.CONTINUE
+        if (before == null || before.deleted || before.serverId != null) return Step.CONTINUE
         store.update { s ->
             s.copy(items = s.items.map { i ->
-                if (i.id == item.id && !i.deleted) i.copy(createAttempted = true) else i
+                if (i.id == item.id && !i.deleted) {
+                    i.copy(createAttempted = true, createAttemptedTitle = item.title)
+                } else {
+                    i
+                }
             })
         }
         return when (val r = api.createTask(token, projectId, item.title, item.note, item.dueDay)) {
@@ -273,11 +392,16 @@ class ListsSyncRunner(
                     failures.add(item.id)
                     return Step.CONTINUE
                 }
+                // Another run may have linked the item while this create was
+                // in flight: the identity the item already owns stays, and
+                // the task this call created is a duplicate - deleted again,
+                // so the server never holds the row twice.
+                var duplicateId: Long? = null
                 store.update { s ->
                     s.copy(items = s.items.map { i ->
                         if (i.id != item.id) {
                             i
-                        } else {
+                        } else if (i.serverId == null) {
                             // The create landed, so the server identity is
                             // recorded whatever happened locally; the dirty
                             // fields clear only when nothing changed since.
@@ -286,8 +410,21 @@ class ListsSyncRunner(
                                 serverUpdated = task.updatedRaw,
                                 dirtyFields = if (i.updated == item.updated && !i.deleted) emptySet() else i.dirtyFields,
                             )
+                        } else {
+                            if (i.serverId != task.id) duplicateId = task.id
+                            i
                         }
                     })
+                }
+                val duplicate = duplicateId
+                if (duplicate != null) {
+                    when (val d = api.deleteTask(token, duplicate)) {
+                        // A 404 counts as success: the row is already gone.
+                        is VResult.Ok, is VResult.NotFound -> {}
+                        VResult.Unauthorized -> return Step.UNAUTHORIZED
+                        is VResult.Http -> if (d.code >= 500) return Step.RETRY
+                        is VResult.Network -> return Step.RETRY
+                    }
                 }
                 Step.CONTINUE
             }
@@ -333,6 +470,13 @@ class ListsSyncRunner(
             is VResult.Network -> return Step.RETRY
             is VResult.Ok -> {
                 val projectId = store.read().lists.firstOrNull { it.id == item.listId }?.serverId
+                if (ItemField.LIST in item.dirtyFields && projectId == null) {
+                    // The target list has no server id yet (its create is
+                    // still pending): the move cannot be pushed now. Skip it;
+                    // the item stays dirty and follows its list once that
+                    // list exists on the server.
+                    return Step.CONTINUE
+                }
                 val body = get.body?.let { VikunjaJson.mergeFields(it, item, item.dirtyFields, zone, projectId) }
                 if (body == null) {
                     failures.add(item.id)
@@ -401,7 +545,7 @@ class ListsSyncRunner(
     private suspend fun pull(token: String, onUnauthorized: () -> Unit, onSynced: (Long) -> Unit): Step {
         var me = VikunjaUser(id = 0, username = "", name = "")
         when (val u = api.user(token)) {
-            is VResult.Ok -> me = VikunjaJson.parseUser(u.body!!) ?: me
+            is VResult.Ok -> me = u.body?.let { VikunjaJson.parseUser(it) } ?: me
             VResult.Unauthorized -> {
                 onUnauthorized()
                 return Step.UNAUTHORIZED
@@ -416,8 +560,9 @@ class ListsSyncRunner(
             return Step.UNAUTHORIZED
         }
         if (projectsResult !is VResult.Ok) return readFailure(projectsResult)
+        val projectsBody = projectsResult.body ?: return Step.RETRY
         val projects: List<VikunjaProject> =
-            VikunjaJson.parseProjects(projectsResult.body!!) ?: return Step.RETRY
+            VikunjaJson.parseProjects(projectsBody) ?: return Step.RETRY
 
         val tasksResult = api.tasks(token)
         if (tasksResult is VResult.Unauthorized) {
@@ -425,8 +570,9 @@ class ListsSyncRunner(
             return Step.UNAUTHORIZED
         }
         if (tasksResult !is VResult.Ok) return readFailure(tasksResult)
+        val tasksBody = tasksResult.body ?: return Step.RETRY
         val tasks: List<VikunjaTask> =
-            VikunjaJson.parseTasks(tasksResult.body!!, zone) ?: return Step.RETRY
+            VikunjaJson.parseTasks(tasksBody, zone) ?: return Step.RETRY
 
         // Only a pull that saw every page may remove anything. A failed page
         // aborts the whole read above, so the truncation case is the page cap.
@@ -443,11 +589,14 @@ class ListsSyncRunner(
     private fun pagesComplete(totalPages: Int?): Boolean =
         (totalPages ?: Int.MAX_VALUE) <= VikunjaApi.MAX_PAGES
 
-    /** A read that failed without a body: retry the transient kinds, skip the rest. */
+    /**
+     * A read that failed. The run cannot know what the server holds, so it
+     * must never go on to report a successful sync: everything but a 401
+     * (handled by the caller) retries, a 4xx included - a failed read is not
+     * "nothing changed on the server".
+     */
     private fun readFailure(result: VResult): Step = when (result) {
-        is VResult.Network -> Step.RETRY
-        is VResult.Http -> if (result.code >= 500) Step.RETRY else Step.CONTINUE
-        is VResult.NotFound -> Step.CONTINUE
+        is VResult.Network, is VResult.Http, is VResult.NotFound -> Step.RETRY
         is VResult.Ok, VResult.Unauthorized -> Step.CONTINUE
     }
 }

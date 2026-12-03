@@ -33,6 +33,7 @@ class ListsSyncRunnerTest {
 
         var userResult: VResult? = null
         var projectsResult: VResult? = null
+        val projectsResults = ArrayDeque<VResult>()
         var tasksResult: VResult? = null
         val createProjectResults = ArrayDeque<VResult>()
         val createTaskResults = ArrayDeque<VResult>()
@@ -54,7 +55,7 @@ class ListsSyncRunnerTest {
         override suspend fun projects(token: String): VResult {
             calls += "projects"
             onCall?.invoke("projects")
-            return projectsResult ?: VResult.Ok(200, "[]", 1)
+            return projectsResults.removeFirstOrNull() ?: projectsResult ?: VResult.Ok(200, "[]", 1)
         }
 
         override suspend fun createProject(token: String, title: String): VResult {
@@ -125,14 +126,18 @@ class ListsSyncRunnerTest {
         val store = FakeStore(state)
         val api = FakeApi()
         val runner = runner(api, store)
-        // Run 1: the lists are created; the pull echoes them (the item's list
-        // only got its server id mid-run, so the item itself goes out on run 2).
-        api.projectsResult = VResult.Ok(200, "[${projectJson(10, "Inbox")}, ${projectJson(11, "Shopping")}]", 1)
+        // Run 1: the server starts EMPTY, so the pre-pull link step has
+        // nothing to link and the push creates the lists; the pull then
+        // echoes them (the item's list only got its server id mid-run, so
+        // the item itself goes out on run 2).
+        api.projectsResults.add(VResult.Ok(200, "[]", 1))
+        api.projectsResults.add(VResult.Ok(200, "[${projectJson(10, "Inbox")}, ${projectJson(11, "Shopping")}]", 1))
         api.tasksResult = VResult.Ok(200, "[]", 1)
         assertEquals(ListsSyncRunner.Outcome.SYNCED, runner.sync("tk_test_api_token_0001", {}, {}))
         assertEquals(listOf(10L, 11L), store.state.lists.mapNotNull { it.serverId }.sorted())
         assertTrue(store.state.lists.none { it.dirty })
         // Run 2: the item is created and the pull echoes it back.
+        api.projectsResult = VResult.Ok(200, "[${projectJson(10, "Inbox")}, ${projectJson(11, "Shopping")}]", 1)
         api.tasksResult = VResult.Ok(200, "[${taskJson(100, 10, "Buy oat milk")}]", 1)
         var syncedAt: Long? = null
         assertEquals(ListsSyncRunner.Outcome.SYNCED, runner.sync("tk_test_api_token_0001", {}, { syncedAt = it }))
@@ -443,6 +448,204 @@ class ListsSyncRunnerTest {
         val outcome = runner(api, store).sync("tk_test_api_token_0001", {}, {})
         assertEquals(ListsSyncRunner.Outcome.SYNCED, outcome)
         assertEquals(Lists.MAX_FAILED, store.state.failed.size)
+    }
+
+    // ---- the integration fixes ----
+
+    @Test
+    fun `the first sync after a connect links the seeded lists by title instead of creating them again`() = runBlocking {
+        val seeded = Lists.seedIfEmpty(ListsState())
+        val store = FakeStore(seeded)
+        val api = FakeApi()
+        // The server already holds projects with the same titles.
+        api.projectsResult = VResult.Ok(200, "[${projectJson(10, "Inbox")}, ${projectJson(11, "Shopping")}]", 1)
+        api.tasksResult = VResult.Ok(200, "[]", 1)
+        val outcome = runner(api, store).sync("tk_test_api_token_0001", {}, {})
+        assertEquals(ListsSyncRunner.Outcome.SYNCED, outcome)
+        assertTrue("no project was created", api.calls.none { it.startsWith("createProject") })
+        assertEquals(setOf(10L, 11L), store.state.lists.mapNotNull { it.serverId }.toSet())
+        assertEquals("no list was duplicated", 2, store.state.lists.size)
+        assertTrue(store.state.lists.none { it.deleted })
+    }
+
+    @Test
+    fun `a create is skipped when the item got its server id before the create step`() = runBlocking {
+        val state = ListsState(
+            lists = listOf(errandsList()),
+            items = listOf(
+                TodoItem(id = "i-first", listId = "l-1", serverId = 5, title = "One", created = 1, updated = 1, dirtyFields = setOf(ItemField.TITLE)),
+                TodoItem(id = "i-second", listId = "l-1", title = "Two", created = 2, updated = 2),
+            ),
+        )
+        val store = FakeStore(state)
+        val api = FakeApi()
+        // While the first item's update is in flight, a concurrent run links
+        // the second item to task 55.
+        api.onCall = { call ->
+            if (call == "updateTask") {
+                store.update { s ->
+                    s.copy(items = s.items.map { if (it.id == "i-second") it.copy(serverId = 55L) else it })
+                }
+            }
+        }
+        api.projectsResult = VResult.Ok(200, "[${projectJson(7, "Errands")}]", 1)
+        api.tasksResult = VResult.Ok(200, "[]", 1)
+        val outcome = runner(api, store).sync("tk_test_api_token_0001", {}, {})
+        assertEquals(ListsSyncRunner.Outcome.SYNCED, outcome)
+        assertFalse("the create was never sent", api.calls.any { it == "createTask" })
+        assertEquals("the identity the item already owns stays", 55L, store.state.items.first { it.id == "i-second" }.serverId)
+    }
+
+    @Test
+    fun `a create whose item was linked mid-flight keeps that id and deletes the duplicate`() = runBlocking {
+        val state = ListsState(
+            lists = listOf(errandsList()),
+            items = listOf(TodoItem(id = "i-1", listId = "l-1", title = "Buy oat milk", created = 1, updated = 1)),
+        )
+        val store = FakeStore(state)
+        val api = FakeApi()
+        // The create lands as task 100, but a concurrent run linked the item
+        // to task 55 while the call was in flight.
+        api.onCall = { call ->
+            if (call == "createTask") {
+                store.update { s ->
+                    s.copy(items = s.items.map { if (it.id == "i-1") it.copy(serverId = 55L) else it })
+                }
+            }
+        }
+        api.projectsResult = VResult.Ok(200, "[${projectJson(7, "Errands")}]", 1)
+        api.tasksResult = VResult.Ok(200, "[]", 1)
+        val outcome = runner(api, store).sync("tk_test_api_token_0001", {}, {})
+        assertEquals(ListsSyncRunner.Outcome.SYNCED, outcome)
+        assertEquals(55L, store.state.items.single().serverId)
+        assertTrue("the duplicate the create left behind was deleted", api.calls.contains("deleteTask:100"))
+    }
+
+    @Test
+    fun `a tombstone of an unconfirmed create is deleted on the server and dropped`() = runBlocking {
+        val state = ListsState(
+            lists = listOf(errandsList()),
+            items = listOf(
+                TodoItem(
+                    id = "i-1", listId = "l-1", title = "Buy oat milk",
+                    created = now - 60_000, updated = now - 60_000,
+                    deleted = true, createAttempted = true,
+                ),
+            ),
+        )
+        val store = FakeStore(state)
+        val api = FakeApi()
+        // The lost create is still on the server; once it is deleted there,
+        // the pull's own read no longer sees it.
+        api.tasksResult = VResult.Ok(200, "[${taskJson(55, 7, "Buy oat milk", createdMillis = now - 120_000)}]", 1)
+        api.onCall = { call ->
+            if (call == "deleteTask") api.tasksResult = VResult.Ok(200, "[]", 1)
+        }
+        api.projectsResult = VResult.Ok(200, "[${projectJson(7, "Errands")}]", 1)
+        val outcome = runner(api, store).sync("tk_test_api_token_0001", {}, {})
+        assertEquals(ListsSyncRunner.Outcome.SYNCED, outcome)
+        assertTrue("the server row was deleted", api.calls.contains("deleteTask:55"))
+        assertTrue("the tombstone is gone and nothing was pulled back", store.state.items.isEmpty())
+    }
+
+    @Test
+    fun `a tombstone of an unconfirmed create that never landed is just dropped`() = runBlocking {
+        val state = ListsState(
+            lists = listOf(errandsList()),
+            items = listOf(
+                TodoItem(
+                    id = "i-1", listId = "l-1", title = "Buy oat milk",
+                    created = now - 60_000, updated = now - 60_000,
+                    deleted = true, createAttempted = true,
+                ),
+            ),
+        )
+        val store = FakeStore(state)
+        val api = FakeApi()
+        api.tasksResult = VResult.Ok(200, "[]", 1)
+        api.projectsResult = VResult.Ok(200, "[${projectJson(7, "Errands")}]", 1)
+        val outcome = runner(api, store).sync("tk_test_api_token_0001", {}, {})
+        assertEquals(ListsSyncRunner.Outcome.SYNCED, outcome)
+        assertFalse("nothing was deleted on a server that never had the row", api.calls.any { it.startsWith("deleteTask") })
+        assertTrue(store.state.items.isEmpty())
+    }
+
+    @Test
+    fun `an attempted create is adopted by the title that was actually sent`() = runBlocking {
+        val item = TodoItem(
+            id = "i-1", listId = "l-1", title = "Buy TWO oat milk",
+            created = now - 60_000, updated = now - 60_000,
+            createAttempted = true, createAttemptedTitle = "Buy oat milk",
+        )
+        val store = FakeStore(ListsState(lists = listOf(errandsList()), items = listOf(item)))
+        val api = FakeApi()
+        // The server row still carries the title the create sent, not the
+        // newer local rename.
+        api.tasksResult = VResult.Ok(200, "[${taskJson(55, 7, "Buy oat milk", createdMillis = now - 120_000)}]", 1)
+        api.projectsResult = VResult.Ok(200, "[${projectJson(7, "Errands")}]", 1)
+        val outcome = runner(api, store).sync("tk_test_api_token_0001", {}, {})
+        assertEquals(ListsSyncRunner.Outcome.SYNCED, outcome)
+        assertFalse("no second create was sent", api.calls.any { it == "createTask" })
+        assertEquals(55L, store.state.items.single().serverId)
+    }
+
+    @Test
+    fun `a list move waits for its target list to exist on the server`() = runBlocking {
+        val state = ListsState(
+            lists = listOf(errandsList(), TodoList(id = "l-new", title = "New list")),
+            items = listOf(
+                TodoItem(
+                    id = "i-1", listId = "l-new", serverId = 5, title = "Moved",
+                    created = 1, updated = 1, dirtyFields = setOf(ItemField.LIST),
+                ),
+            ),
+        )
+        val store = FakeStore(state)
+        val api = FakeApi()
+        // The list's create fails, so the move has nowhere to go yet.
+        api.createProjectResults.add(VResult.Http(400))
+        api.projectsResult = VResult.Ok(200, "[${projectJson(7, "Errands")}]", 1)
+        api.tasksResult = VResult.Ok(200, "[]", 1)
+        val outcome = runner(api, store).sync("tk_test_api_token_0001", {}, {})
+        assertEquals(ListsSyncRunner.Outcome.SYNCED, outcome)
+        assertFalse("the move was not pushed", api.calls.any { it.startsWith("updateTask") })
+        val item = store.state.items.single()
+        assertTrue("the item stays dirty for a later run", ItemField.LIST in item.dirtyFields)
+        assertFalse("a skipped move is not a failed push", store.state.failed.contains("i-1"))
+    }
+
+    @Test
+    fun `a 4xx on the projects read is a retry, never a successful sync`() = runBlocking {
+        val store = FakeStore(
+            ListsState(
+                lists = listOf(errandsList()),
+                items = listOf(
+                    TodoItem(id = "i-1", listId = "l-1", serverId = 5, title = "Soap", created = 1, updated = 1, dirtyFields = emptySet()),
+                ),
+            ),
+        )
+        val api = FakeApi()
+        api.projectsResult = VResult.Http(400)
+        var syncedAt: Long? = null
+        val outcome = runner(api, store).sync("tk_test_api_token_0001", {}, { syncedAt = it })
+        assertEquals(ListsSyncRunner.Outcome.RETRY, outcome)
+        assertNull("a failed read is not a successful sync", syncedAt)
+        assertNull(store.state.lastSyncOk)
+    }
+
+    @Test
+    fun `a 2xx without a body on a read retries instead of crashing`() = runBlocking {
+        val store = FakeStore(
+            ListsState(
+                lists = listOf(errandsList()),
+                items = listOf(
+                    TodoItem(id = "i-1", listId = "l-1", serverId = 5, title = "Soap", created = 1, updated = 1, dirtyFields = emptySet()),
+                ),
+            ),
+        )
+        val api = FakeApi()
+        api.projectsResult = VResult.Ok(204, null)
+        assertEquals(ListsSyncRunner.Outcome.RETRY, runner(api, store).sync("tk_test_api_token_0001", {}, {}))
     }
 
     // ---- canned bodies ----

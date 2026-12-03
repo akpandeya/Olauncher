@@ -92,9 +92,11 @@ object ListsSyncPlan {
      * For every matched item, locally dirty fields win over the remote task;
      * every other field takes the remote. Items missing remotely are removed
      * only when [complete] is true, they have a server id and they are not
-     * dirty. Items of a vanished list that are dirty or unsynced move to the
-     * Inbox. Done items older than [DONE_PRUNE_DAYS] that are not dirty are
-     * pruned. Items without a server id are never removed or pruned.
+     * dirty. A list that vanished remotely (not user-deleted) is tombstoned
+     * without its server id, so the project can return; its items that are
+     * dirty or unsynced keep their content and are re-created in the Inbox.
+     * Done items older than [DONE_PRUNE_DAYS] that are not dirty are pruned.
+     * Items without a server id are never removed or pruned.
      */
     fun applyPull(
         state: ListsState,
@@ -114,6 +116,9 @@ object ListsSyncPlan {
         val localIdByServerId = HashMap<Long, String>()
         val matchedLocalIds = HashSet<String>()
         for (project in remoteProjects) {
+            // Favorites and saved filters ride along with an id <= 0: they are
+            // not real projects, so nothing links to or follows them.
+            if (project.id <= 0) continue
             if (project.id in deletedProjectIds) continue
             val local = state.lists.firstOrNull { it.serverId == project.id }
                 ?: titleMatch(state, project, matchedLocalIds)
@@ -147,7 +152,9 @@ object ListsSyncPlan {
 
         // Local lists no remote project matched: local-only lists stay as they
         // are; a synced list missing from a COMPLETE pull vanished remotely
-        // and becomes a local tombstone (nothing pushes it back).
+        // (not user-deleted) and becomes a local tombstone WITHOUT its server
+        // id, so it is never confused with a user delete and the project can
+        // come back.
         val inbox = state.lists.firstOrNull { !it.deleted && it.isInbox }
             ?: state.lists.firstOrNull { !it.deleted && it.title.equals(Lists.INBOX_TITLE, ignoreCase = true) }
         val vanishedListIds = state.lists
@@ -159,7 +166,8 @@ object ListsSyncPlan {
             .toSet()
         for (list in state.lists) {
             if (newListById.containsKey(list.id)) continue
-            newListById[list.id] = if (list.id in vanishedListIds) list.copy(deleted = true) else list
+            newListById[list.id] =
+                if (list.id in vanishedListIds) list.copy(deleted = true, serverId = null) else list
         }
         val orderedLists = state.lists.mapNotNull { newListById.remove(it.id) } + newListById.values
 
@@ -233,17 +241,23 @@ object ListsSyncPlan {
      * A create that was already attempted may have landed on the server even
      * though the answer never came back. If [remoteTasks] — the tasks of the
      * item's project, already excluding tasks linked to other local items —
-     * contain one with the same title (case-insensitive) created within
-     * [ADOPT_WINDOW_MS] before the local item, that task IS the local item:
-     * the caller links its id instead of creating a duplicate. Returns null
-     * when [item] was never attempted, is already linked, or nothing matches.
+     * contain one whose title matches (case-insensitive) the title the create
+     * actually sent ([TodoItem.createAttemptedTitle]) or the item's current
+     * title, and it was created within [ADOPT_WINDOW_MS] before the local
+     * item, that task IS the local item: the caller links its id instead of
+     * creating a duplicate. Returns null when [item] was never attempted, is
+     * already linked, or nothing matches.
      */
     fun adoptOrphanCreate(item: TodoItem, remoteTasks: List<VikunjaTask>): VikunjaTask? {
         if (!item.createAttempted || item.serverId != null) return null
         val earliest = item.created - ADOPT_WINDOW_MS
+        val sent = item.createAttemptedTitle
         return remoteTasks.firstOrNull { task ->
             val created = task.createdMillis ?: return@firstOrNull false
-            created >= earliest && task.title.equals(item.title, ignoreCase = true)
+            created >= earliest && (
+                (sent.isNotEmpty() && task.title.equals(sent, ignoreCase = true)) ||
+                    task.title.equals(item.title, ignoreCase = true)
+                )
         }
     }
 
@@ -305,7 +319,19 @@ object ListsSyncPlan {
         )
     }
 
-    /** A dirty or unsynced item of a vanished list keeps its content and moves to the Inbox. */
+    /**
+     * An item of a vanished list keeps its content and moves to the Inbox.
+     * The server deleted the project, so the task is gone with it: the item
+     * is re-created there (no server id, no create attempt, fully dirty)
+     * instead of pointing at a task that no longer exists.
+     */
     private fun moveToInbox(item: TodoItem, inboxId: String, now: Long): TodoItem =
-        item.copy(listId = inboxId, dirtyFields = item.dirtyFields + ItemField.LIST, updated = now)
+        item.copy(
+            listId = inboxId,
+            serverId = null,
+            createAttempted = false,
+            serverUpdated = "",
+            dirtyFields = ItemField.ALL,
+            updated = now,
+        )
 }
