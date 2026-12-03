@@ -26,6 +26,7 @@ import app.olauncher.lists.TodoList
 import app.olauncher.lists.applyListsUpdate
 import app.olauncher.ui.lists.ListsFragment
 import app.olauncher.ui.today.TodayCard
+import app.olauncher.ui.today.TodayFragment
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -251,7 +252,8 @@ internal class ListsCardView(
     private var job: Job? = null
     private val tickGate = ListsCardTickGate()
 
-    fun render() {
+    /** With [hideIfEmpty], a redraw that finds no rows has Today drop the whole panel. */
+    fun render(hideIfEmpty: Boolean = false) {
         val context = binding.root.context ?: return
         val scope = try {
             fragment.viewLifecycleOwner.lifecycleScope
@@ -262,9 +264,17 @@ internal class ListsCardView(
         job = scope.launch {
             val store = ListsCard.getStore(context)
             val rows = withContext(Dispatchers.IO) { ListsCard.rows(context) }
+            if (hideIfEmpty && rows.isEmpty()) {
+                refreshToday()
+                return@launch
+            }
             binding.tvCardTitle.setText(R.string.lists_card_title)
             renderRows(context, store, rows)
         }
+    }
+
+    private fun refreshToday() {
+        (fragment as? TodayFragment)?.refreshCards()
     }
 
     private fun renderRows(context: Context, store: ListsStore, rows: List<ListsCardLines.Row>) {
@@ -338,7 +348,7 @@ internal class ListsCardView(
                 }
             }
             // Redraws after a failed write too, which unticks the box.
-            render()
+            render(hideIfEmpty = ticked)
             if (!ticked) return@launch
             UndoMessage.show(fragment.activity, context.getString(R.string.lists_undo_item_done)) {
                 AppScope.scope.launch {
@@ -346,7 +356,8 @@ internal class ListsCardView(
                         Lists.undoDoneOnce(s, itemId, System.currentTimeMillis())
                     }
                     withContext(Dispatchers.Main) {
-                        if (binding.root.isAttachedToWindow) render()
+                        // A hidden or replaced card needs Today to build it again.
+                        if (binding.root.isAttachedToWindow) render() else refreshToday()
                     }
                 }
             }

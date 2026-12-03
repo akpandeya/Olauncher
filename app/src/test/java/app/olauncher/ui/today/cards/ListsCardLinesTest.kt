@@ -157,6 +157,15 @@ class ListsCardLinesTest {
     }
 
     @Test
+    fun `ticking the only item empties the card and undo brings it back`() {
+        val before = ListsState(lists = all, items = listOf(item("i-only", inbox, created = 8)))
+        val ticked = Lists.markDoneOnce(before, "i-only", 90L)
+        assertEquals(emptyList<Row>(), ListsCardLines.select(ticked, today, ""))
+        val undone = Lists.undoDoneOnce(ticked, "i-only", 95L)
+        assertEquals(listOf(inbox.id), ListsCardLines.select(undone, today, "").map { it.listId })
+    }
+
+    @Test
     fun `a second tick inside the cooldown is refused`() {
         val gate = ListsCardTickGate()
         val cooldown = ListsCardTickGate.COOLDOWN_MS

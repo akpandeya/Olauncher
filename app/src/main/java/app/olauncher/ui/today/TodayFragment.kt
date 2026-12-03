@@ -204,6 +204,11 @@ class TodayFragment : BaseFragment() {
         }
     }
 
+    /** Plans and draws the cards again, for a card whose content appeared or went away. */
+    internal fun refreshCards() {
+        if (_binding != null) populateCards()
+    }
+
     private fun populateCards() {
         val context = context ?: return
         val builtIn = TodayCards.all.filter {
