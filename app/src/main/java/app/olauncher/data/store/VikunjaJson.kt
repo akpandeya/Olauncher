@@ -13,7 +13,9 @@ import org.json.JSONObject
 /**
  * One project of the user's Vikunja server, the fields the Lists feature
  * shows. [position] orders the projects; [isArchived] projects are dropped
- * by [VikunjaApi.projects].
+ * by [VikunjaApi.projects]. [parentProjectId] is the server id of the parent
+ * project, null when `parent_project_id` is 0 or absent (a top-level project);
+ * it may name a project that is archived or otherwise not in the same read.
  */
 data class VikunjaProject(
     val id: Long,
@@ -23,6 +25,7 @@ data class VikunjaProject(
     val position: Int,
     val isArchived: Boolean,
     val ownerId: Long = 0L,
+    val parentProjectId: Long? = null,
 )
 
 /**
@@ -30,6 +33,7 @@ data class VikunjaProject(
  * [doneAtMillis] and [dueDay] are null when unset — the server marks unset
  * timestamps with the zero date `"0001-01-01T00:00:00Z"`, which [VikunjaJson]
  * maps to null. [dueDay] is a local epoch day ([TodoItem.dueDay] matches);
+ * [labels] are the label titles in server order ([TodoItem.labels] matches);
  * [createdMillis] and [updatedMillis] are epoch millis, [updatedRaw] the
  * server's opaque `updated` string for conflict checks.
  */
@@ -38,6 +42,7 @@ data class VikunjaTask(
     val projectId: Long,
     val title: String,
     val description: String,
+    val labels: List<String> = emptyList(),
     val done: Boolean,
     val doneAtMillis: Long?,
     val dueDay: Long?,
@@ -104,6 +109,7 @@ object VikunjaJson {
             position = obj.optInt("position"),
             isArchived = obj.optBoolean("is_archived", false),
             ownerId = obj.optJSONObject("owner")?.optLong("id") ?: 0L,
+            parentProjectId = obj.optLong("parent_project_id").takeIf { it > 0L },
         )
     }
 
@@ -148,6 +154,7 @@ object VikunjaJson {
             projectId = projectId,
             title = obj.optString("title"),
             description = obj.optString("description"),
+            labels = parseLabels(obj),
             done = obj.optBoolean("done", false),
             doneAtMillis = doneAtMillis,
             dueDay = dueDay,
@@ -160,6 +167,21 @@ object VikunjaJson {
 
     /** True when the text is a real timestamp, not absent/blank/the zero sentinel — a parse failure on it must fail. */
     private fun isTimestampSet(raw: String): Boolean = !raw.isNullOrBlank() && raw != ZERO_TIME
+
+    /**
+     * The task's label titles in server order: `labels` is null, absent, or a
+     * list of objects with a `title`; blank titles and entries without a
+     * usable object are dropped.
+     */
+    private fun parseLabels(obj: JSONObject): List<String> {
+        val array = obj.optJSONArray("labels") ?: return emptyList()
+        val labels = ArrayList<String>(array.length())
+        for (i in 0 until array.length()) {
+            val title = array.optJSONObject(i)?.optString("title").orEmpty()
+            if (title.isNotBlank()) labels.add(title)
+        }
+        return labels
+    }
 
     /** Parses the signed-in user; null when the body is not the user object. */
     fun parseUser(body: String): VikunjaUser? {

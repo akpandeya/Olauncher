@@ -53,6 +53,28 @@ class VikunjaJsonTest {
     }
 
     @Test
+    fun `parseProjects reads parent_project_id and nulls the top-level zero`() {
+        // Shaped like the captured projects-list.json: parent_project_id 0
+        // means no parent.
+        val body = """
+            [
+              {"id": 7, "title": "Inbox", "hex_color": "", "parent_project_id": 0,
+               "owner": {"name": "", "username": "probe-user"}, "position": 0, "is_archived": false},
+              {"id": 8, "title": "Child", "hex_color": "", "parent_project_id": 7,
+               "owner": {"name": "", "username": "probe-user"}, "position": 1, "is_archived": false},
+              {"id": 9, "title": "No field", "hex_color": "",
+               "owner": {"name": "", "username": "probe-user"}, "position": 2, "is_archived": false}
+            ]
+        """.trimIndent()
+        val byId = VikunjaJson.parseProjects(body)!!.associateBy { it.id }
+        assertNull(byId[7L]!!.parentProjectId)
+        assertEquals(7L, byId[8L]!!.parentProjectId)
+        assertNull("an absent field is no parent either", byId[9L]!!.parentProjectId)
+        // The captured fixture is a top-level project.
+        assertNull(VikunjaJson.parseProjects(fixtureBody("projects-list.json"))!!.single().parentProjectId)
+    }
+
+    @Test
     fun `parseProjects rejects bodies that are not a project array`() {
         assertNull(VikunjaJson.parseProjects(""))
         assertNull(VikunjaJson.parseProjects("Service Unavailable"))
@@ -94,6 +116,30 @@ class VikunjaJsonTest {
             recycling.updatedMillis,
         )
         assertEquals("2026-12-02T23:23:57+01:00", recycling.updatedRaw)
+    }
+
+    @Test
+    fun `parseTask reads label titles in server order and drops blanks`() {
+        // Shaped like the captured tasks-list.json, whose labels are null.
+        assertEquals(emptyList<String>(), VikunjaJson.parseTasks(fixtureBody("tasks-list.json"), ZONE)!!.single { it.id == 1L }.labels)
+        val base = JSONObject(fixtureBody("task-read-one.json"))
+        base.put(
+            "labels",
+            JSONArray()
+                .put(JSONObject().put("id", 4).put("title", "errands"))
+                .put(JSONObject().put("id", 5).put("title", "Town"))
+                .put(JSONObject().put("id", 6).put("title", "two  words"))
+                .put(JSONObject().put("id", 7).put("title", "   "))
+                .put(JSONObject().put("id", 8)),
+        )
+        assertEquals(
+            listOf("errands", "Town", "two  words"),
+            VikunjaJson.parseTask(base.toString(), ZONE)!!.labels,
+        )
+        // Null and absent labels mean none.
+        assertEquals(emptyList<String>(), VikunjaJson.parseTask(base.put("labels", JSONObject.NULL).toString(), ZONE)!!.labels)
+        base.remove("labels")
+        assertEquals(emptyList<String>(), VikunjaJson.parseTask(base.toString(), ZONE)!!.labels)
     }
 
     @Test

@@ -8,7 +8,9 @@ import org.json.JSONObject
  * One list of the Lists feature (Vikunja-style checklists kept on-device and
  * synced to a Vikunja server; see [Lists]). [id] is local ("l-" + UUID) and
  * stable across sync; [serverId] is the row id on the server, null until the
- * list was created there. [position] orders the lists; [isInbox] marks the
+ * list was created there. [parentServerId] is the server id of the parent
+ * project (read-only, null for a top-level list or an unknown parent).
+ * [position] orders the lists; [isInbox] marks the
  * single Inbox, which cannot be renamed or deleted. [hexColor] and [ownerName]
  * come from the server. [deleted] items are tombstones kept until the sync
  * pushes them; [dirty] lists have local changes not yet pushed.
@@ -16,6 +18,7 @@ import org.json.JSONObject
 data class TodoList(
     val id: String,
     val serverId: Long? = null,
+    val parentServerId: Long? = null,
     val title: String,
     val position: Int = 0,
     val isInbox: Boolean = false,
@@ -54,6 +57,8 @@ enum class ItemField {
  * adoption check can recognize the server row even after a local rename.
  * [createAttemptedAt] is when it was sent, which bounds what a delete may match.
  * [serverUpdated] is the server's opaque updated marker for conflict checks.
+ * [labels] are the server's label titles (read-only, never pushed or marked
+ * dirty).
  */
 data class TodoItem(
     val id: String,
@@ -61,6 +66,7 @@ data class TodoItem(
     val serverId: Long? = null,
     val title: String,
     val note: String = "",
+    val labels: List<String> = emptyList(),
     val done: Boolean = false,
     val doneAt: Long? = null,
     val dueDay: Long? = null,
@@ -108,7 +114,10 @@ object ListsCodec {
                     .put("ownerName", l.ownerName)
                     .put("deleted", l.deleted)
                     .put("dirty", l.dirty)
-                    .apply { l.serverId?.let { put("serverId", it) } }
+                    .apply {
+                        l.serverId?.let { put("serverId", it) }
+                        l.parentServerId?.let { put("parentServerId", it) }
+                    }
             )
         }
         val items = JSONArray()
@@ -131,6 +140,7 @@ object ListsCodec {
                         i.serverId?.let { put("serverId", it) }
                         i.doneAt?.let { put("doneAt", it) }
                         i.dueDay?.let { put("dueDay", it) }
+                        if (i.labels.isNotEmpty()) put("labels", JSONArray(i.labels))
                         put("dirtyFields", JSONArray(i.dirtyFields.map { it.name }))
                     }
             )
@@ -162,6 +172,7 @@ object ListsCodec {
                             TodoList(
                                 id = id,
                                 serverId = o.optLongOrNull("serverId"),
+                                parentServerId = o.optLongOrNull("parentServerId"),
                                 title = o.optString("title", ""),
                                 position = o.optInt("position", 0),
                                 isInbox = o.optBoolean("isInbox", false),
@@ -191,6 +202,7 @@ object ListsCodec {
                                 serverId = o.optLongOrNull("serverId"),
                                 title = o.optString("title", ""),
                                 note = o.optString("note", ""),
+                                labels = decodeStrings(o.optJSONArray("labels")),
                                 done = o.optBoolean("done", false),
                                 doneAt = o.optLongOrNull("doneAt"),
                                 dueDay = o.optLongOrNull("dueDay"),
@@ -438,6 +450,9 @@ object Lists {
      * [ItemField.ALL] for a never-synced item, otherwise the current dirty
      * set plus every field that differs between snapshot and current.
      *
+     * The read-only labels are server-owned: when the item still exists the
+     * current ones stay, whatever the snapshot carried.
+     *
      * A row the current state no longer has (a sync removed it, or the server
      * deleted it) is re-added as a NEW item: no server id, no create attempt,
      * fully dirty — the snapshot's identity is worthless by now, and the
@@ -467,6 +482,7 @@ object Lists {
         }
         val restored = item.copy(
             serverId = current.serverId,
+            labels = current.labels,
             createAttempted = current.createAttempted,
             serverUpdated = current.serverUpdated,
             updated = now,
@@ -560,11 +576,13 @@ object Lists {
     /**
      * Puts a deleted list and its items back onto [state] by id, without
      * touching anything else. A list that still exists keeps the server
-     * identity it has now ([TodoList.serverId]) and is marked dirty when its
-     * restored content differs from the current one; a list the current state
-     * no longer has (a sync removed it, or the server deleted it) is re-added
-     * as a NEW local list: no stale server id, not deleted, dirty — the create
-     * path gives it a fresh identity. Every item goes through
+     * identity it has now ([TodoList.serverId], [TodoList.parentServerId] —
+     * the parent is server-owned) and is marked dirty when its restored
+     * content differs from the current one, ignoring the parent: a parent the
+     * pull changed since the snapshot must not dirty the list. A list the
+     * current state no longer has (a sync removed it, or the server deleted
+     * it) is re-added as a NEW local list: no stale server id, not deleted,
+     * dirty — the create path gives it a fresh identity. Every item goes through
      * [restoreItem], so items are re-added or un-tombstoned and synced items
      * keep their current server identity instead of a stale one from [items].
      */
@@ -576,7 +594,8 @@ object Lists {
             val current = state.lists[index]
             val restored = list.copy(
                 serverId = current.serverId,
-                dirty = current.dirty || list != current,
+                parentServerId = current.parentServerId,
+                dirty = current.dirty || list.copy(parentServerId = current.parentServerId) != current,
             )
             state.copy(lists = state.lists.toMutableList().also { it[index] = restored })
         }
@@ -648,6 +667,73 @@ object Lists {
     fun pendingChanges(state: ListsState): Int {
         return state.lists.count { it.dirty || it.deleted } +
             state.items.count { it.dirtyFields.isNotEmpty() || it.deleted }
+    }
+
+    /**
+     * One node of [listTree]: a non-deleted list and its non-deleted children.
+     */
+    data class ListTree(val list: TodoList, val children: List<ListTree>)
+
+    /**
+     * The tree of non-deleted lists: top-level lists in the display order (the
+     * Inbox first, then by [TodoList.position], as the overview shows them),
+     * each with its children at any depth, also in that order. A child is a
+     * list whose [TodoList.parentServerId] equals another list's
+     * [TodoList.serverId]; a list whose parent is unknown or deleted is
+     * top-level, and so is every member of a parent cycle — the cycle unrolls
+     * into a chain starting at its first list, so nothing loops and nothing
+     * is lost.
+     */
+    fun listTree(state: ListsState): List<ListTree> {
+        val lists = displayOrdered(state.lists.filterNot { it.deleted })
+        val byServerId = HashMap<Long, TodoList>()
+        for (l in lists) l.serverId?.let { byServerId[it] = l }
+        val childrenOf = HashMap<Long, MutableList<TodoList>>()
+        val roots = ArrayList<TodoList>()
+        for (l in lists) {
+            val parent = l.parentServerId?.let { byServerId[it] }
+            if (parent != null) childrenOf.getOrPut(parent.serverId!!) { ArrayList() }.add(l)
+            if (parent == null || parentChainLoopsTo(l, byServerId)) roots.add(l)
+        }
+        val emitted = HashSet<String>()
+        fun node(list: TodoList): ListTree {
+            emitted.add(list.id)
+            val children = (childrenOf[list.serverId] ?: emptyList())
+                .filterNot { it.id in emitted }
+                .map { node(it) }
+            return ListTree(list, children)
+        }
+        // Built one root at a time: a cycle member is also the child of the
+        // previous root, so it may already be emitted when its turn comes.
+        val built = ArrayList<ListTree>()
+        for (root in roots) {
+            if (root.id !in emitted) built.add(node(root))
+        }
+        return built
+    }
+
+    /** The overview's order: the Inbox first, then every other list by position. */
+    private fun displayOrdered(lists: List<TodoList>): List<TodoList> {
+        val inbox = lists.firstOrNull { it.isInbox }
+            ?: lists.firstOrNull { it.title.equals(INBOX_TITLE, ignoreCase = true) }
+        return listOfNotNull(inbox) + lists.filter { it.id != inbox?.id }.sortedBy { it.position }
+    }
+
+    /**
+     * True when the parent chain from [list] loops back to it (a cycle
+     * member). Ancestors that loop among themselves do not count: they become
+     * roots themselves, and the chain reaches [list] through their children.
+     */
+    private fun parentChainLoopsTo(list: TodoList, byServerId: Map<Long, TodoList>): Boolean {
+        val startId = list.serverId ?: return false
+        var current: Long? = list.parentServerId
+        val seen = HashSet<Long>()
+        while (current != null) {
+            if (current == startId) return true
+            if (!seen.add(current)) return false
+            current = byServerId[current]?.parentServerId
+        }
+        return false
     }
 
     /** Never-synced items keep the full dirty set; synced items add just [field]. */

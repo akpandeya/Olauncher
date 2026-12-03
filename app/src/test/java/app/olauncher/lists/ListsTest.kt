@@ -72,6 +72,7 @@ class ListsTest {
                 TodoList(
                     id = "l-aaa",
                     serverId = 17L,
+                    parentServerId = 5L,
                     title = "Work",
                     position = 5,
                     isInbox = false,
@@ -89,6 +90,7 @@ class ListsTest {
                     serverId = 91L,
                     title = "  spaced   title ",
                     note = "line one\nline two",
+                    labels = listOf("Errand", "Town", "two words"),
                     done = true,
                     doneAt = 777L,
                     dueDay = 20_600L,
@@ -163,6 +165,157 @@ class ListsTest {
             items = listOf(TodoItem(id = "i-1", listId = "l-1", title = "t", created = 1L, updated = 2L)),
         )
         assertEquals(state, ListsCodec.decode(ListsCodec.encode(state)))
+    }
+
+    @Test
+    fun `an old file without parent and labels loads with the new defaults`() {
+        val json = """
+            {"version": 1, "lists": [
+              {"id": "l-1", "title": "Old", "position": 0, "serverId": 9}
+            ], "items": [
+              {"id": "i-1", "listId": "l-1", "title": "t", "created": 3, "updated": 4, "serverId": 8}
+            ]}
+        """.trimIndent()
+        val state = ListsCodec.decode(json)
+        assertNull(state.lists.single().parentServerId)
+        assertEquals(9L, state.lists.single().serverId)
+        assertEquals(emptyList<String>(), state.items.single().labels)
+    }
+
+    @Test
+    fun `parent and labels survive the codec round trip`() {
+        val state = ListsState(
+            lists = listOf(
+                TodoList(id = "l-1", title = "Top", position = 0),
+                TodoList(id = "l-2", serverId = 7L, parentServerId = 12L, title = "Child", position = 1),
+            ),
+            items = listOf(
+                TodoItem(
+                    id = "i-1", listId = "l-2", serverId = 3L, title = "t",
+                    labels = listOf("a", "b", "c"), created = 1L, updated = 2L,
+                ),
+            ),
+        )
+        assertEquals(state, ListsCodec.decode(ListsCodec.encode(state)))
+        // A state without labels writes no labels key at all.
+        val plain = state.copy(items = listOf(state.items.single().copy(labels = emptyList())))
+        assertFalse(ListsCodec.encode(plain).contains("labels"))
+    }
+
+    // ------------------------------------------------------------- listTree
+
+    /** (title, children) pairs, nested, for compact tree assertions. */
+    private fun tree(nodes: List<Lists.ListTree>): List<Any?> =
+        nodes.map { it.list.title to tree(it.children) }
+
+    private fun tree(state: ListsState): List<Any?> = tree(Lists.listTree(state))
+
+    @Test
+    fun `listTree nests children under their parents in display order`() {
+        val state = ListsState(
+            lists = listOf(
+                TodoList(id = "l-inbox", serverId = 1L, title = "Inbox", position = 0, isInbox = true),
+                TodoList(id = "l-zeta", serverId = 5L, parentServerId = 3L, title = "Zeta", position = 9),
+                TodoList(id = "l-beta", serverId = 3L, title = "Beta", position = 4),
+                TodoList(id = "l-alpha", serverId = 2L, title = "Alpha", position = 2),
+                TodoList(id = "l-local", title = "Local", position = 6),
+            ),
+        )
+        assertEquals(
+            listOf(
+                "Inbox" to emptyList<Any?>(),
+                "Alpha" to emptyList<Any?>(),
+                "Beta" to listOf("Zeta" to emptyList<Any?>()),
+                "Local" to emptyList<Any?>(),
+            ),
+            tree(state),
+        )
+    }
+
+    @Test
+    fun `listTree nests any depth deep`() {
+        val state = ListsState(
+            lists = listOf(
+                TodoList(id = "l-1", serverId = 1L, title = "Root", position = 0),
+                TodoList(id = "l-2", serverId = 2L, parentServerId = 1L, title = "Mid", position = 1),
+                TodoList(id = "l-3", serverId = 3L, parentServerId = 2L, title = "Leaf", position = 2),
+                TodoList(id = "l-4", serverId = 4L, parentServerId = 3L, title = "Deep", position = 3),
+            ),
+        )
+        assertEquals(
+            listOf("Root" to listOf("Mid" to listOf("Leaf" to listOf("Deep" to emptyList<Any?>())))),
+            tree(state),
+        )
+    }
+
+    @Test
+    fun `listTree promotes lists with an unknown or deleted parent to top level`() {
+        val state = ListsState(
+            lists = listOf(
+                TodoList(id = "l-orphan", serverId = 9L, parentServerId = 404L, title = "Orphan", position = 1),
+                TodoList(id = "l-parent", serverId = 7L, title = "Parent", position = 2),
+                TodoList(id = "l-kid", serverId = 8L, parentServerId = 7L, title = "Kid", position = 3),
+                TodoList(id = "l-gone", serverId = 5L, deleted = true, title = "Gone", position = 4),
+                TodoList(id = "l-under-gone", serverId = 6L, parentServerId = 5L, title = "Under gone", position = 5),
+            ),
+        )
+        val built = Lists.listTree(state)
+        assertEquals(
+            listOf("Orphan", "Parent", "Under gone"),
+            built.map { it.list.title },
+        )
+        assertEquals(listOf("Kid"), built.first { it.list.title == "Parent" }.children.map { it.list.title })
+    }
+
+    @Test
+    fun `listTree keeps every list of a parent cycle exactly once`() {
+        fun flatten(nodes: List<Lists.ListTree>): List<String> =
+            nodes.flatMap { listOf(it.list.title) + flatten(it.children) }
+
+        // A↔B unrolls into the chain A → B, starting at the first list.
+        val two = ListsState(
+            lists = listOf(
+                TodoList(id = "l-a", serverId = 1L, parentServerId = 2L, title = "A", position = 0),
+                TodoList(id = "l-b", serverId = 2L, parentServerId = 1L, title = "B", position = 1),
+            ),
+        )
+        val built = Lists.listTree(two)
+        assertEquals(listOf("A"), built.map { it.list.title })
+        assertEquals(listOf("B"), built.single().children.map { it.list.title })
+
+        // A three-way cycle unrolls into One → Two → Three.
+        val three = ListsState(
+            lists = listOf(
+                TodoList(id = "l-1", serverId = 1L, parentServerId = 3L, title = "One", position = 0),
+                TodoList(id = "l-2", serverId = 2L, parentServerId = 1L, title = "Two", position = 1),
+                TodoList(id = "l-3", serverId = 3L, parentServerId = 2L, title = "Three", position = 2),
+            ),
+        )
+        assertEquals(listOf("One", "Two", "Three"), flatten(Lists.listTree(three)))
+        assertEquals(
+            listOf("One" to listOf("Two" to listOf("Three" to emptyList<Any?>()))),
+            tree(three),
+        )
+    }
+
+    @Test
+    fun `listTree drops deleted lists and promotes their subtree to top level`() {
+        val state = ListsState(
+            lists = listOf(
+                TodoList(id = "l-1", serverId = 1L, title = "Keep", position = 0),
+                TodoList(id = "l-2", serverId = 2L, parentServerId = 1L, deleted = true, title = "Deleted child", position = 1),
+                TodoList(id = "l-3", serverId = 3L, parentServerId = 2L, title = "Grandchild", position = 2),
+            ),
+        )
+        assertEquals(
+            listOf("Keep" to emptyList<Any?>(), "Grandchild" to emptyList<Any?>()),
+            tree(state),
+        )
+    }
+
+    @Test
+    fun `listTree of an empty state is empty`() {
+        assertTrue(Lists.listTree(ListsState()).isEmpty())
     }
 
     // ------------------------------------------------------------- addItem
@@ -548,6 +701,31 @@ class ListsTest {
         assertFalse(list.deleted)
         assertNull(list.serverId)
         assertTrue(list.dirty)
+    }
+
+    @Test
+    fun `restoreItem keeps the current labels instead of the snapshot's`() {
+        val snapshot = syncedItem("i-1", localList.id, "old title").copy(labels = listOf("stale"))
+        val current = syncedItem("i-1", localList.id, "new title").copy(labels = listOf("fresh"))
+        val state = baseState(items = listOf(current))
+        val restored = Lists.restoreItem(state, snapshot, 50L).items.single()
+        assertEquals("labels are server-owned, the current ones stay", listOf("fresh"), restored.labels)
+        assertEquals("old title", restored.title)
+    }
+
+    @Test
+    fun `restoreList keeps the current parent and a parent difference alone does not dirty`() {
+        // The pull moved the list under project 9 after the snapshot was taken.
+        val snapshot = shopping.copy(parentServerId = null, deleted = false, dirty = false)
+        val current = shopping.copy(parentServerId = 9L, deleted = false, dirty = false)
+        val state = baseState(lists = listOf(inbox, current))
+        val restored = Lists.restoreList(state, snapshot, emptyList(), 7L)
+        val list = restored.lists.first { it.id == shopping.id }
+        assertEquals("the parent is server-owned", 9L, list.parentServerId)
+        assertFalse("a parent difference must not dirty the list", list.dirty)
+        // A real content difference still dirties the list.
+        val renamed = Lists.restoreList(state, shopping.copy(title = "Renamed", parentServerId = 9L), emptyList(), 8L)
+        assertTrue(renamed.lists.first { it.id == shopping.id }.dirty)
     }
 
     @Test
