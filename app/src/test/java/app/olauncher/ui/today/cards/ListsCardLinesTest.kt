@@ -6,7 +6,6 @@ import app.olauncher.lists.TodoList
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -57,52 +56,27 @@ class ListsCardLinesTest {
             today,
         )
         assertEquals(listOf("older", "overdue", "today"), lines.due.map { it.id })
-        assertEquals("older", lines.home?.id)
     }
 
     @Test
     fun `items due today are selected`() {
         val lines = ListsCardLines.select(state(listOf(item("today", dueDay = day(0)))), today)
         assertEquals(listOf("today"), lines.due.map { it.id })
-        assertEquals("today", lines.home?.id)
     }
 
     @Test
-    fun `future items are excluded from the card and the home line`() {
-        val lines = ListsCardLines.select(state(listOf(item("tomorrow", dueDay = day(1)))), today)
+    fun `future and undated items are excluded from the card`() {
+        val lines = ListsCardLines.select(
+            state(
+                listOf(
+                    item("tomorrow", dueDay = day(1)),
+                    item("undated"),
+                )
+            ),
+            today,
+        )
         assertTrue(lines.due.isEmpty())
-        assertNull(lines.home)
         assertFalse(lines.hasContent)
-    }
-
-    @Test
-    fun `an undated item is the home line only when nothing is due`() {
-        val lines = ListsCardLines.select(
-            state(
-                listOf(
-                    item("undated", created = 5),
-                    item("today", dueDay = day(0), created = 6),
-                )
-            ),
-            today,
-        )
-        assertEquals("today", lines.home?.id)
-        assertEquals(listOf("today"), lines.due.map { it.id })
-    }
-
-    @Test
-    fun `the earliest undated item is the home line when nothing is due`() {
-        val lines = ListsCardLines.select(
-            state(
-                listOf(
-                    item("later", created = 20),
-                    item("earlier", created = 10),
-                )
-            ),
-            today,
-        )
-        assertTrue(lines.due.isEmpty())
-        assertEquals("earlier", lines.home?.id)
     }
 
     @Test
@@ -117,8 +91,7 @@ class ListsCardLinesTest {
             today,
         )
         assertTrue(lines.due.isEmpty())
-        assertNull(lines.home)
-        assertEquals(0, lines.inboxOpenCount)
+        assertEquals(0, lines.shoppingCount)
         assertFalse(lines.hasContent)
     }
 
@@ -134,8 +107,6 @@ class ListsCardLinesTest {
             today,
         )
         assertTrue(lines.due.isEmpty())
-        assertNull(lines.home)
-        assertEquals(0, lines.inboxOpenCount)
     }
 
     @Test
@@ -145,7 +116,6 @@ class ListsCardLinesTest {
             today,
         )
         assertTrue(lines.due.isEmpty())
-        assertNull(lines.home)
     }
 
     @Test
@@ -153,8 +123,6 @@ class ListsCardLinesTest {
         val items = (1..4).map { item("i$it", dueDay = day(0), created = it.toLong()) }
         val lines = ListsCardLines.select(state(items), today)
         assertEquals(listOf("i1", "i2", "i3"), lines.due.map { it.id })
-        assertEquals("i1", lines.home?.id)
-        assertEquals(4, lines.inboxOpenCount)
     }
 
     @Test
@@ -178,7 +146,6 @@ class ListsCardLinesTest {
     @Test
     fun `no inbox and no shopping means nothing to show`() {
         val lines = ListsCardLines.select(state(items = emptyList(), lists = listOf(errands)), today)
-        assertNull(lines.home)
         assertEquals(0, lines.shoppingCount)
         assertFalse(lines.hasContent)
     }
@@ -190,14 +157,7 @@ class ListsCardLinesTest {
             today,
         )
         assertTrue(lines.due.isEmpty())
-        assertNull(lines.home)
         assertEquals(1, lines.shoppingCount)
         assertTrue(lines.hasContent)
-    }
-
-    @Test
-    fun `home line more suffix shows the hidden count or nothing`() {
-        assertEquals("+2 more", ListsCardLines.moreText(2, "+%d more"))
-        assertNull(ListsCardLines.moreText(0, "+%d more"))
     }
 }

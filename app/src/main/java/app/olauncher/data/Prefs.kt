@@ -167,6 +167,12 @@ class Prefs(context: Context) :
         const val VIKUNJA_BASE_URL = "VIKUNJA_BASE_URL"
         const val VIKUNJA_LAPSED = "VIKUNJA_LAPSED"
         const val LISTS_LAST_SYNC = "LISTS_LAST_SYNC"
+
+        /**
+         * Local id of the list shown on the home screen's one Lists line; empty until
+         * the user picks one. Unlike the sync state above it is backed up with lists.json.
+         */
+        const val HOME_LISTS_ID = "HOME_LISTS_ID"
         const val AI_PROVIDER = "AI_PROVIDER"
         const val AI_PROVIDER_MELIOUS = "melious"
         const val AI_BASE_URL = "AI_BASE_URL"

@@ -234,8 +234,7 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
             R.id.weather -> openWeatherApp()
             R.id.contextLine -> openContextItem()
             R.id.nextEventLine -> openNextEvent()
-            R.id.noteLine -> markTopListsItemDone()
-            R.id.noteMore -> openToday()
+            R.id.noteLine -> openChosenList()
             R.id.setDefaultLauncher -> viewModel.resetLauncherLiveData.call()
             R.id.tvScreenTime -> openScreenTimeDigitalWellbeing()
 
@@ -372,7 +371,6 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         }
         binding.nextEventLine.setOnClickListener(this)
         binding.noteLine.setOnClickListener(this)
-        binding.noteMore.setOnClickListener(this)
         binding.clock.hapticLongClick { onLongClick(binding.clock) }
         binding.clockWords.hapticLongClick { onLongClick(binding.clockWords) }
         binding.date.setOnLongClickListener(this)

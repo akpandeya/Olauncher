@@ -129,6 +129,7 @@ private fun SettingsFragment.handleHomeAndShortcutsClick(view: View): Boolean {
         R.id.contextLineValue, R.id.contextLineTitle, R.id.contextLineLayout -> tickOnChange(view) { toggleContextLine() }
         R.id.homeNextEventValue, R.id.homeNextEventTitle, R.id.homeNextEventLayout -> tickOnChange(view) { toggleHomeNextEvent() }
         R.id.homeNotesValue, R.id.homeNotesTitle, R.id.homeNotesLayout -> tickOnChange(view) { toggleHomeNotes() }
+        R.id.homeListsChoice, R.id.homeListsChoiceTitle, R.id.homeListsChoiceLayout -> showHomeListsChoiceDialog()
         else -> return false
     }
     return true

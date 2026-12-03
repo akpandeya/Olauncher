@@ -26,8 +26,8 @@ class SettingsCatalogTest {
     fun `every setting of the old layout is present in its section`() {
         val actual = SettingsSections.all.associate { it.key to SettingsCatalog.rowsFor(it.key).map { row -> row.key } }
         assertEquals(INVENTORY, actual)
-        assertEquals(98, SettingsCatalog.rows.size)
-        assertEquals(96, SettingsCatalog.rows.count { it.searchable })
+        assertEquals(99, SettingsCatalog.rows.size)
+        assertEquals(97, SettingsCatalog.rows.count { it.searchable })
     }
 
     @Test
@@ -75,6 +75,16 @@ class SettingsCatalogTest {
             assertTrue("$where action ids fit the two action views", row.actionIds.size <= 2)
             assertEquals("$where actions need a container", row.actionIds.isNotEmpty(), row.actionsContainerId != 0)
         }
+    }
+
+    @Test
+    fun `home list choice sits next to the lists line toggle`() {
+        val home = SettingsCatalog.rowsFor(SettingsSections.KEY_HOME).map { it.key }
+        assertEquals(home.indexOf("homeNotesValue") + 1, home.indexOf("homeListsChoice"))
+        val row = SettingsCatalog.rowByKey("homeListsChoice")!!
+        assertEquals(SettingsRowType.CHOICE, row.type)
+        assertEquals(R.string.home_lists_choice, row.titleRes)
+        assertTrue(row.searchable)
     }
 
     @Test
@@ -292,6 +302,7 @@ class SettingsCatalogTest {
             "contextLineValue",
             "homeNextEventValue",
             "homeNotesValue",
+            "homeListsChoice",
             "alignment",
             "swapSides",
         ),
