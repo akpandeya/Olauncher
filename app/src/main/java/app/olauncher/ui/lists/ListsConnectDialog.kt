@@ -13,6 +13,7 @@ import androidx.appcompat.widget.AppCompatEditText
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import kotlinx.coroutines.CoroutineScope
+import app.olauncher.MainActivity
 import app.olauncher.R
 import app.olauncher.data.Prefs
 import app.olauncher.data.store.ConnectResult
@@ -87,6 +88,7 @@ internal fun showListsConnectDialog(
     var requestInFlight = false
     var totpShown = false
     var lastError: CharSequence? = null
+    val mainActivity = context as? MainActivity
 
     fun showDialogError(message: CharSequence) {
         lastError = message
@@ -119,13 +121,18 @@ internal fun showListsConnectDialog(
         }
     }
 
+    /** Editing any field clears the previous attempt's error (the old message must not linger). */
+    fun clearErrorAndRefresh() {
+        lastError = null
+        refreshConnectState()
+    }
+
     fun connect() {
         // One attempt at a time: a double tap must not sign in twice.
         if (requestInFlight) return
         if (!fieldsReady()) {
             // The action key can arrive early: say what is missing.
-            lastError = null
-            refreshConnectState()
+            clearErrorAndRefresh()
             return
         }
         val address = serverAddress() ?: return
@@ -262,10 +269,10 @@ internal fun showListsConnectDialog(
             }
         }
 
-        serverField.doAfterTextChanged { refreshConnectState() }
-        usernameField.doAfterTextChanged { refreshConnectState() }
-        passwordField.doAfterTextChanged { refreshConnectState() }
-        totpView.doAfterTextChanged { refreshConnectState() }
+        serverField.doAfterTextChanged { clearErrorAndRefresh() }
+        usernameField.doAfterTextChanged { clearErrorAndRefresh() }
+        passwordField.doAfterTextChanged { clearErrorAndRefresh() }
+        totpView.doAfterTextChanged { clearErrorAndRefresh() }
 
         LinearLayout(dialogContext).apply {
             orientation = LinearLayout.VERTICAL
@@ -282,6 +289,17 @@ internal fun showListsConnectDialog(
             addView(connectView)
         }
     }
-    dialogRef.showRespectingStatusBar()
+    // Register with the activity: leaving the launcher keeps the screen (and the sign-in)
+    // up, pressing Home still closes it, and any close clears the registration again.
+    // The dialog itself identifies the registration: its dismiss can arrive late (the blur
+    // fades out first), so a close plus reopen within that fade must not let the old
+    // dialog's dismiss clear the new dialog's registration.
+    val dialog = dialogRef!!
+    mainActivity?.connectDialogOpened(dialog) {
+        mainActivity.connectDialogClosed(dialog)
+        dialog.dismiss()
+    }
+    dialog.setOnDismissListener { mainActivity?.connectDialogClosed(dialog) }
+    dialog.showRespectingStatusBar()
     refreshConnectState()
 }
