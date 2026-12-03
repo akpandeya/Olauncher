@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 class HomeListsLineTest {
 
@@ -37,6 +38,14 @@ class HomeListsLineTest {
         withCount = { title, count -> "$title, $count open items" },
         noOpen = { title -> "$title, no open items" },
     )
+
+    private fun assertUniqueLabels(choices: List<HomeListsLine.Choice>) {
+        val seen = HashSet<String>()
+        choices.forEach { choice ->
+            assertTrue("duplicate label: ${choice.label}", seen.add(choice.label.lowercase(Locale.ROOT)))
+            assertFalse("list id shown: ${choice.label}", choice.label.contains(choice.listId))
+        }
+    }
 
     @Test
     fun `a one-shot launch gate ignores a fast second tap until Home is back`() {
@@ -167,7 +176,7 @@ class HomeListsLineTest {
     }
 
     @Test
-    fun `choices use Lists screen order and disambiguate equal titles with parent names`() {
+    fun `choices use Lists screen order and label sub-lists with their parent`() {
         val work = TodoList(id = "l-work", title = "Work", position = 2, serverId = 100L)
         val personal = TodoList(id = "l-personal", title = "Personal", position = 3, serverId = 200L)
         val workErrand = TodoList(id = "l-work-errand", title = "Errands", parentServerId = 100L)
@@ -191,7 +200,7 @@ class HomeListsLineTest {
             listOf(inbox.id, shopping.id, work.id, workErrand.id, personal.id, personalErrand.id, holiday.id),
             choices.map { it.listId },
         )
-        assertEquals(listOf("Inbox", "Shopping", "Work", "Work › Errands", "Personal", "Personal › Errands", "Holiday"),
+        assertEquals(listOf("Inbox", "Shopping", "Work", "Work › Errands", "Personal", "Personal › Errands", "Checklists › Holiday"),
             choices.map { it.label })
         assertFalse("heading-only container is not pickable", choices.any { it.listId == checklists.id })
     }
@@ -203,6 +212,139 @@ class HomeListsLineTest {
             listOf("Inbox", "Shopping", "Errands"),
             HomeListsLine.choices(state).map { it.label },
         )
+    }
+
+    @Test
+    fun `a sub-list shows its immediate parent even when its title is unique`() {
+        val shoppingParent = shopping.copy(serverId = 60L)
+        val india = TodoList(id = "l-india", title = "India", parentServerId = 60L)
+        val checklists = TodoList(id = "l-checklists", title = "Checklists", serverId = 300L)
+        val holiday = TodoList(id = "l-holiday", title = "Holiday", parentServerId = 300L)
+        val state = ListsState(
+            lists = listOf(inbox, shoppingParent, india, checklists, holiday),
+            items = listOf(item("s", shoppingParent.id), item("i", india.id), item("h", holiday.id)),
+        )
+        val choices = HomeListsLine.choices(state)
+        assertEquals("Shopping › India", choices.first { it.listId == india.id }.label)
+        assertEquals("Checklists › Holiday", choices.first { it.listId == holiday.id }.label)
+        assertFalse("heading-only container is not pickable", choices.any { it.listId == checklists.id })
+        assertUniqueLabels(choices)
+    }
+
+    @Test
+    fun `equal parent labels grow by one ancestor until they differ`() {
+        val home = TodoList(id = "l-home", title = "Home", serverId = 1L)
+        val office = TodoList(id = "l-office", title = "Office", serverId = 2L)
+        val homeWork = TodoList(id = "l-home-work", title = "Work", serverId = 10L, parentServerId = 1L)
+        val officeWork = TodoList(id = "l-office-work", title = "Work", serverId = 20L, parentServerId = 2L)
+        val homeErrand = TodoList(id = "l-home-errand", title = "Errands", parentServerId = 10L)
+        val officeErrand = TodoList(id = "l-office-errand", title = "Errands", parentServerId = 20L)
+        val state = ListsState(
+            lists = listOf(inbox, home, office, homeWork, officeWork, homeErrand, officeErrand),
+            items = listOf(item("he", homeErrand.id), item("oe", officeErrand.id)),
+        )
+        val choices = HomeListsLine.choices(state)
+        assertEquals("Home › Work › Errands", choices.first { it.listId == homeErrand.id }.label)
+        assertEquals("Office › Work › Errands", choices.first { it.listId == officeErrand.id }.label)
+        assertUniqueLabels(choices)
+    }
+
+    @Test
+    fun `identical full paths are numbered in picker order without ids`() {
+        val checklists = TodoList(id = "l-checklists", title = "Checklists", serverId = 300L)
+        val first = TodoList(id = "l-first", title = "Holiday", parentServerId = 300L, position = 1)
+        val second = TodoList(id = "l-second", title = "Holiday", parentServerId = 300L, position = 2)
+        val state = ListsState(
+            lists = listOf(inbox, checklists, first, second),
+            items = listOf(item("1", first.id), item("2", second.id)),
+        )
+        val choices = HomeListsLine.choices(state)
+        assertEquals(listOf(inbox.id, first.id, second.id), choices.map { it.listId })
+        assertEquals(
+            listOf("Inbox", "Checklists › Holiday (1)", "Checklists › Holiday (2)"),
+            choices.map { it.label },
+        )
+        assertUniqueLabels(choices)
+    }
+
+    @Test
+    fun `numbers skip labels already used by a numbered title`() {
+        val first = TodoList(id = "l-a1", title = "A", position = 1)
+        val second = TodoList(id = "l-a2", title = "A", position = 2)
+        val numbered = TodoList(id = "l-a3", title = "A (1)", position = 3)
+        val choices = HomeListsLine.choices(ListsState(lists = listOf(first, second, numbered)))
+        assertEquals(listOf("A (2)", "A (3)", "A (1)"), choices.map { it.label })
+        assertUniqueLabels(choices)
+    }
+
+    @Test
+    fun `a title that looks like a path stays unique in the picker`() {
+        val work = TodoList(id = "l-work", title = "Work", position = 1, serverId = 100L)
+        val child = TodoList(id = "l-child", title = "Errands", parentServerId = 100L)
+        val pathTitle = TodoList(id = "l-path", title = "Work › Errands", position = 2)
+        val state = ListsState(
+            lists = listOf(work, child, pathTitle),
+            items = listOf(item("w", work.id), item("c", child.id)),
+        )
+        val choices = HomeListsLine.choices(state)
+        assertEquals(
+            listOf("Work", "Work › Errands (1)", "Work › Errands (2)"),
+            choices.map { it.label },
+        )
+        assertUniqueLabels(choices)
+    }
+
+    @Test
+    fun `labels are unique ignoring case`() {
+        val upper = TodoList(id = "l-upper", title = "Shopping", position = 1)
+        val lower = TodoList(id = "l-lower", title = "shopping", position = 2)
+        val choices = HomeListsLine.choices(ListsState(lists = listOf(upper, lower)))
+        assertEquals(listOf("Shopping (1)", "Shopping (2)"), choices.map { it.label })
+        assertUniqueLabels(choices)
+    }
+
+    @Test
+    fun `a missing or deleted parent leaves the child pickable under its plain title`() {
+        val deletedParent = TodoList(id = "l-gone-parent", title = "Gone", serverId = 900L, deleted = true)
+        val orphan = TodoList(id = "l-orphan", title = "India", parentServerId = 900L)
+        val unknown = TodoList(id = "l-unknown-parent", title = "India", parentServerId = 901L)
+        val state = ListsState(
+            lists = listOf(deletedParent, orphan, unknown),
+            items = listOf(item("o", orphan.id), item("u", unknown.id)),
+        )
+        val choices = HomeListsLine.choices(state)
+        assertEquals(listOf(orphan.id, unknown.id), choices.map { it.listId })
+        assertEquals(listOf("India (1)", "India (2)"), choices.map { it.label })
+        assertUniqueLabels(choices)
+    }
+
+    @Test
+    fun `the settings value uses the picker label while the home line keeps the plain title`() {
+        val work = TodoList(id = "l-work", title = "Work", position = 1, serverId = 100L)
+        val first = TodoList(id = "l-first", title = "India", parentServerId = 100L)
+        val second = TodoList(id = "l-second", title = "India", parentServerId = 100L)
+        val state = ListsState(
+            lists = listOf(work, first, second),
+            items = listOf(item("w", work.id), item("1", first.id), item("2", second.id)),
+        )
+        val line = HomeListsLine.select(state, second.id, "Lists")
+        assertEquals("India", line.title)
+        assertEquals("→ India 1", text(line))
+        val pickerLabel = HomeListsLine.choices(state).first { it.listId == second.id }.label
+        assertEquals("Work › India (2)", pickerLabel)
+        assertEquals(pickerLabel, HomeListsLine.label(state, line))
+    }
+
+    @Test
+    fun `the settings value falls back to the plain title when no list is effective`() {
+        assertEquals(
+            "Lists",
+            HomeListsLine.label(ListsState(), HomeListsLine.select(ListsState(), "", "Lists")),
+        )
+        val container = TodoList(id = "l-container", title = "Checklists", serverId = 300L)
+        val child = TodoList(id = "l-child", title = "India", parentServerId = 300L)
+        val state = ListsState(lists = listOf(container, child), items = listOf(item("c", child.id)))
+        assertEquals("Checklists", HomeListsLine.label(state, HomeListsLine.select(state, container.id, "Lists")))
     }
 
     @Test
