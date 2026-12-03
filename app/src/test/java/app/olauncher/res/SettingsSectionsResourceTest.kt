@@ -21,7 +21,7 @@ import javax.xml.parsers.DocumentBuilderFactory
  * - Section order: Thumbline header, Home screen, Shortcut icons, Drawer, Wellbeing, Today (with Glance),
  *   Deutsch, Appearance, Gestures, Backup
  * - Each section holds the expected rows (Drawer holds autoShowKeyboard and drawerBottomSearchLayout,
- *   Wellbeing holds the nudge rows under a sub-heading, Today holds the three Today rows and Glance holds weather)
+ *   Wellbeing holds the nudge rows under a sub-heading, Today holds four rows and Glance holds weather)
  * - Every old android:id still resolves and is owned by the page frame, a catalog row, or a
  *   section heading; only known new ids may be added
  * - There is no landscape copy of the layout; landscape spacing comes from values-land
@@ -166,6 +166,9 @@ class SettingsSectionsResourceTest {
             ) -
             setOf(
                 "homeListsChoice", "homeListsChoiceLayout", "homeListsChoiceTitle",
+            ) -
+            setOf(
+                "todayListsChoice", "todayListsChoiceLayout", "todayListsChoiceTitle",
             )
         assertTrue("Ids added to Settings: $added", added.isEmpty())
     }
@@ -209,12 +212,15 @@ class SettingsSectionsResourceTest {
         val firstNudgeAt = wellbeingItems.indexOfFirst { it is SettingsItem.Row && it.spec.primaryId == R.id.nudgeWater }
         assertEquals("nudge rows follow their sub-heading", nudgesAt + 1, firstNudgeAt)
 
-        // Today: its three rows, then the Glance block with weather.
+        // Today: its four rows, then the Glance block with weather.
         val todayItems = SettingsCatalog.itemsFor(SettingsSections.KEY_TODAY)
         val glanceAt = todayItems.indexOfFirst { it is SettingsItem.Heading && it.titleRes == R.string.glance }
         assertTrue("Glance heading must be in Today", glanceAt > 0)
         val beforeGlance = todayItems.take(glanceAt).filterIsInstance<SettingsItem.Row>().map { it.spec.primaryId }
-        assertEquals(listOf(R.id.todayCards, R.id.todayOrder, R.id.intentionOnHome), beforeGlance)
+        assertEquals(
+            listOf(R.id.todayCards, R.id.todayOrder, R.id.intentionOnHome, R.id.todayListsChoice),
+            beforeGlance,
+        )
         val afterGlance = todayItems.drop(glanceAt + 1).filterIsInstance<SettingsItem.Row>().map { it.spec.primaryId }
         assertEquals(listOf(R.id.weather), afterGlance)
         val today = rowIdNames(SettingsSections.KEY_TODAY)

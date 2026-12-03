@@ -26,8 +26,8 @@ class SettingsCatalogTest {
     fun `every setting of the old layout is present in its section`() {
         val actual = SettingsSections.all.associate { it.key to SettingsCatalog.rowsFor(it.key).map { row -> row.key } }
         assertEquals(INVENTORY, actual)
-        assertEquals(99, SettingsCatalog.rows.size)
-        assertEquals(97, SettingsCatalog.rows.count { it.searchable })
+        assertEquals(100, SettingsCatalog.rows.size)
+        assertEquals(98, SettingsCatalog.rows.count { it.searchable })
     }
 
     @Test
@@ -349,6 +349,7 @@ class SettingsCatalogTest {
             "todayCards",
             "todayOrder",
             "intentionOnHome",
+            "todayListsChoice",
             "weather",
         ),
         SettingsSections.KEY_DEUTSCH to listOf(

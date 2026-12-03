@@ -244,6 +244,8 @@ object SettingsCatalog {
         primaryId = R.id.todayOrder, layoutId = R.id.todayOrderLayout, titleId = R.id.todayOrderTitle, valueId = R.id.todayOrder),
     row(key = "intentionOnHome", sectionKey = SettingsSections.KEY_TODAY, titleRes = R.string.intention_on_home, type = SettingsRowType.TOGGLE,
         primaryId = R.id.intentionOnHome, layoutId = R.id.intentionOnHomeLayout, titleId = R.id.intentionOnHomeTitle, valueId = R.id.intentionOnHome, pref = SettingsBooleanPrefs.intentionOnHome),
+    row(key = "todayListsChoice", sectionKey = SettingsSections.KEY_TODAY, titleRes = R.string.today_lists_choice, type = SettingsRowType.CHOICE,
+        primaryId = R.id.todayListsChoice, layoutId = R.id.todayListsChoiceLayout, titleId = R.id.todayListsChoiceTitle, valueId = R.id.todayListsChoice),
     SettingsItem.Heading(R.string.glance, SettingsHeadingStyle.CARD),
     row(key = "weather", sectionKey = SettingsSections.KEY_TODAY, titleRes = R.string.weather, type = SettingsRowType.CHOICE,
         primaryId = R.id.weather, layoutId = R.id.weatherLayout, titleId = R.id.weatherTitle, valueId = R.id.weather),

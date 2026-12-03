@@ -740,12 +740,9 @@
         <item quantity="other">%d open</item>
     </plurals>
     <string name="lists_card_cd" tools:ignore="MissingTranslation">%1$s, %2$s</string>
-    <string name="lists_card_due_name" tools:ignore="MissingTranslation">%1$s · %2$s</string>
-    <plurals name="lists_card_due_count" tools:ignore="MissingTranslation">
-        <item quantity="one">%d due</item>
-        <item quantity="other">%d due</item>
-    </plurals>
-    <string name="lists_card_overdue" tools:ignore="MissingTranslation">Overdue</string>
+    <string name="lists_card_heading" tools:ignore="MissingTranslation">%1$s · %2$s</string>
+    <string name="lists_card_open_list_cd" tools:ignore="MissingTranslation">Open %1$s</string>
+    <string name="lists_card_open_item_cd" tools:ignore="MissingTranslation">Open %1$s in %2$s</string>
     <string name="lists_card_title" tools:ignore="MissingTranslation">Lists</string>
     <string name="lists_card_actions" tools:ignore="MissingTranslation">Rename or delete</string>
     <string name="lists_sync_synced" tools:ignore="MissingTranslation">Synced · %1$s</string>
@@ -841,6 +838,11 @@
     <string name="home_lists_line_empty_cd" tools:ignore="MissingTranslation">List %1$s, no open items</string>
     <string name="home_lists_choice" tools:ignore="MissingTranslation">List on home screen</string>
     <string name="home_lists_no_lists" tools:ignore="MissingTranslation">No lists to choose from yet</string>
+    <string name="today_lists_choice" tools:ignore="MissingTranslation">Lists on Today</string>
+    <string name="today_lists_choice_value" tools:ignore="MissingTranslation">%1$s · %2$d</string>
+    <string name="today_lists_slot" tools:ignore="MissingTranslation">List %1$d on Today</string>
+    <string name="today_lists_none" tools:ignore="MissingTranslation">None</string>
+    <string name="today_lists_items_for" tools:ignore="MissingTranslation">Items from %1$s</string>
     <string name="home_notes" tools:ignore="MissingTranslation">Lists line on home</string>
     <string name="event_no_calendar_app" tools:ignore="MissingTranslation">No calendar app to add the event</string>
     <string name="command_help_timer" tools:ignore="MissingTranslation">Timer: :t 10 tea</string>

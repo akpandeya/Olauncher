@@ -100,6 +100,8 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
     internal var dialog: AlertDialog? = null
     /** Latest read for the home-list choice row; every populate supersedes the last. */
     internal var homeListsChoiceJob: Job? = null
+    /** Latest read for the Today lists choice row; every populate supersedes the last. */
+    internal var todayListsChoiceJob: Job? = null
 
     /** Calendar id and name pairs for the profile schedule screens; read once, off the main thread. */
     internal var profileCalendars: List<Pair<Long, String>>? = null
@@ -427,6 +429,8 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         // Dismissing the text size dialog applies any pending scale via its dismiss listener
         todayCardsDialog = null
         todayCardsCheckedState = null
+        todayListsChoiceJob?.cancel()
+        todayListsChoiceJob = null
         pendingCalendarCardIndex = null
         dialog?.dismiss()
         dialog = null

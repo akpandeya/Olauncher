@@ -125,6 +125,7 @@ internal fun SettingsFragment.populateAllRows() {
     populateSearchEngine()
     populateSwipeApps()
     populateTodayCards()
+    populateTodayListsChoice()
     populateTodayOrder()
     populateWeather()
     populateNudgeWater()
