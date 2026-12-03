@@ -22,6 +22,7 @@ data class VikunjaProject(
     val ownerName: String,
     val position: Int,
     val isArchived: Boolean,
+    val ownerId: Long = 0L,
 )
 
 /**
@@ -102,6 +103,7 @@ object VikunjaJson {
             }.orEmpty(),
             position = obj.optInt("position"),
             isArchived = obj.optBoolean("is_archived", false),
+            ownerId = obj.optJSONObject("owner")?.optLong("id") ?: 0L,
         )
     }
 

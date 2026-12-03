@@ -3,8 +3,10 @@ package app.olauncher.ui.lists
 import android.content.Context
 import android.os.Build
 import android.text.InputType
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.widget.AppCompatEditText
@@ -120,6 +122,12 @@ internal fun showListsConnectDialog(
     fun connect() {
         // One attempt at a time: a double tap must not sign in twice.
         if (requestInFlight) return
+        if (!fieldsReady()) {
+            // The action key can arrive early: say what is missing.
+            lastError = null
+            refreshConnectState()
+            return
+        }
         val address = serverAddress() ?: return
         val username = usernameInput?.text?.toString().orEmpty()
         val password = passwordInput?.text?.toString().orEmpty()
@@ -154,6 +162,7 @@ internal fun showListsConnectDialog(
                     // The credentials reached the server: ask for the second factor.
                     totpShown = true
                     totpField?.isVisible = true
+                    passwordInput?.requestFocus()
                     showDialogError(context.getString(R.string.lists_connect_totp))
                 }
                 ConnectResult.RateLimited -> showDialogError(context.getString(R.string.lists_connect_rate_limited))
@@ -238,6 +247,20 @@ internal fun showListsConnectDialog(
             }
         }
         connectButton = connectView
+
+        // The keyboard covers the Connect row, so its action key signs in too.
+        listOf(passwordField, totpView).forEach { field ->
+            field.imeOptions = EditorInfo.IME_ACTION_GO
+            field.setOnEditorActionListener { _, actionId, event ->
+                val hardwareEnter = event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN
+                if (actionId == EditorInfo.IME_ACTION_GO || hardwareEnter) {
+                    connect()
+                    true
+                } else {
+                    false
+                }
+            }
+        }
 
         serverField.doAfterTextChanged { refreshConnectState() }
         usernameField.doAfterTextChanged { refreshConnectState() }

@@ -76,7 +76,7 @@ class ListsTest {
                     position = 5,
                     isInbox = false,
                     hexColor = "#a1b2c3",
-                    ownerName = "dipu",
+                    ownerName = "partner",
                     deleted = true,
                     dirty = true,
                 ),
