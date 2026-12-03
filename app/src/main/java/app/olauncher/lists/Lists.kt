@@ -284,12 +284,18 @@ object Lists {
     /** One-line title: whitespace collapsed, capped at [MAX_TITLE_CHARS]. Empty if blank. */
     fun cleanTitle(text: String): String = text.trim().replace(WHITESPACE, " ").take(MAX_TITLE_CHARS).trim()
 
-    /** Adds an open item. Blank titles and unknown or deleted lists leave the state as it is. */
+    /**
+     * Adds an open item, or puts back a matching done item of the same list
+     * (the same cleaned title, ignoring case; the most recently completed one
+     * when several match). Blank titles and unknown or deleted lists leave the
+     * state as it is.
+     */
     fun addItem(state: ListsState, listId: String, title: String, now: Long, dueDay: Long? = null): ListsState {
         val cleaned = cleanTitle(title)
         if (cleaned.isEmpty()) return state
         val list = state.lists.firstOrNull { it.id == listId } ?: return state
         if (list.deleted) return state
+        reviveDoneItem(state, listId, cleaned, now, dueDay)?.let { return it }
         val item = TodoItem(
             id = "i-" + UUID.randomUUID().toString(),
             listId = listId,
@@ -304,8 +310,10 @@ object Lists {
     /**
      * Adds several items at once. Blank titles are skipped, as are titles that
      * equal (case-insensitively) an OPEN item — not done, not deleted — of the
-     * same list, including duplicates earlier in the batch. [dueDay] is applied
-     * to every added item (used by the `:s`/`:n` capture).
+     * same list, including duplicates earlier in the batch. A title matching a
+     * done item instead revives that item, which then also counts as an open
+     * match for the rest of the batch. [dueDay] is applied to every added or
+     * revived item (used by the `:s`/`:n` capture).
      */
     fun addMany(state: ListsState, listId: String, titles: List<String>, now: Long, dueDay: Long? = null): Added {
         val list = state.lists.firstOrNull { it.id == listId }
@@ -323,6 +331,37 @@ object Lists {
             added++
         }
         return Added(updated, added)
+    }
+
+    /**
+     * Puts the most recently completed not-deleted item of [listId] whose
+     * cleaned title matches [cleaned] back on the list. A given [dueDay] is
+     * applied as well; note, labels and server identity are untouched.
+     */
+    private fun reviveDoneItem(
+        state: ListsState,
+        listId: String,
+        cleaned: String,
+        now: Long,
+        dueDay: Long?,
+    ): ListsState? {
+        val match = state.items.asSequence()
+            .filter { item ->
+                item.listId == listId && !item.deleted && item.done &&
+                    cleanTitle(item.title).equals(cleaned, ignoreCase = true)
+            }
+            .maxByOrNull { it.doneAt ?: Long.MIN_VALUE } ?: return null
+        val index = state.items.indexOfFirst { it.id == match.id }
+        var fields = dirtyFor(match, ItemField.DONE)
+        if (dueDay != null) fields = dirtyFor(match.copy(dirtyFields = fields), ItemField.DUE)
+        val revived = match.copy(
+            done = false,
+            doneAt = null,
+            dueDay = dueDay ?: match.dueDay,
+            updated = now,
+            dirtyFields = fields,
+        )
+        return state.copy(items = state.items.with(index, revived))
     }
 
     /** Flips done: sets [TodoItem.doneAt] when completing, clears it when reopening. */

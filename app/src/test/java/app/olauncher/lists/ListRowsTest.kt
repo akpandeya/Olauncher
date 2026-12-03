@@ -2,6 +2,7 @@ package app.olauncher.lists
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -18,10 +19,12 @@ class ListRowsTest {
         doneAt: Long? = null,
         dueDay: Long? = null,
         dirty: Set<ItemField> = ItemField.ALL,
+        labels: List<String> = emptyList(),
     ) = TodoItem(
         id = id,
         listId = list.id,
         title = title,
+        labels = labels,
         done = done,
         created = created,
         updated = created,
@@ -120,6 +123,108 @@ class ListRowsTest {
         assertEquals(ListRows.DueKind.OVERDUE, ListRows.dueKind(item("i", "x", dueDay = 9L), 10L))
         assertEquals(ListRows.DueKind.TODAY, ListRows.dueKind(item("i", "x", dueDay = 10L), 10L))
         assertEquals(ListRows.DueKind.FUTURE, ListRows.dueKind(item("i", "x", dueDay = 11L), 10L))
+    }
+
+    @Test
+    fun `expanded done items come in pages of 20 with a show-more row`() {
+        fun stateWith(count: Int) = state(
+            *(1..count).map { n -> item("i-$n", "D$n", done = true, doneAt = n.toLong()) }.toTypedArray(),
+        )
+        fun header(rows: List<ListRows.Row>) =
+            rows.filterIsInstance<ListRows.Row.DoneHeader>().single()
+
+        val twenty = ListRows.build(stateWith(20), list.id, today = 10L, doneExpanded = true)
+        assertEquals(20, twenty.filterIsInstance<ListRows.Row.Item>().size)
+        assertTrue(twenty.none { it is ListRows.Row.ShowMore })
+        assertEquals(20, header(twenty).count)
+
+        val twentyOne = ListRows.build(stateWith(21), list.id, today = 10L, doneExpanded = true)
+        val page = twentyOne.filterIsInstance<ListRows.Row.Item>()
+        assertEquals(20, page.size)
+        assertEquals(listOf("D21", "D20"), page.take(2).map { it.item.title })
+        assertEquals(1, twentyOne.filterIsInstance<ListRows.Row.ShowMore>().single().remaining)
+        assertEquals(21, header(twentyOne).count)
+
+        val fortyOne = stateWith(41)
+        val secondPage = ListRows.build(fortyOne, list.id, today = 10L, doneExpanded = true, doneLimit = 40)
+        assertEquals(40, secondPage.filterIsInstance<ListRows.Row.Item>().size)
+        assertEquals(1, secondPage.filterIsInstance<ListRows.Row.ShowMore>().single().remaining)
+        assertEquals(41, header(secondPage).count)
+
+        val all = ListRows.build(fortyOne, list.id, today = 10L, doneExpanded = true, doneLimit = 60)
+        assertEquals(41, all.filterIsInstance<ListRows.Row.Item>().size)
+        assertTrue(all.none { it is ListRows.Row.ShowMore })
+    }
+
+    @Test
+    fun `label chips only appear when labels exist and sort ignoring case`() {
+        val labelled = state(
+            item("i-1", "A", labels = listOf("Town", "Errand")),
+            item("i-2", "B", labels = listOf("errand", "Work")),
+        )
+        assertEquals(listOf("Errand", "Town", "Work"), ListRows.labelChips(labelled, list.id))
+        val rows = ListRows.build(labelled, list.id, today = 10L)
+        val filter = rows.filterIsInstance<ListRows.Row.Filter>().single()
+        assertEquals(listOf("Errand", "Town", "Work"), filter.labels)
+        assertNull(filter.selectedLabel)
+        assertTrue(rows.indexOf(filter) < rows.indexOfFirst { it is ListRows.Row.Item })
+
+        val plain = state(item("i-3", "Plain"))
+        assertTrue(ListRows.labelChips(plain, list.id).isEmpty())
+        assertTrue(ListRows.build(plain, list.id, today = 10L).none { it is ListRows.Row.Filter })
+    }
+
+    @Test
+    fun `label filter shows only labelled items and counts the filtered done items`() {
+        val state = state(
+            item("i-o1", "Open work", created = 1L, labels = listOf("Work")),
+            item("i-o2", "Open town", created = 2L, labels = listOf("Town")),
+            item("i-d1", "Done work", done = true, doneAt = 100L, labels = listOf("work")),
+            item("i-d2", "Done town", done = true, doneAt = 200L, labels = listOf("Town")),
+            item("i-d3", "Done none", done = true, doneAt = 300L),
+        )
+        val rows = ListRows.build(
+            state,
+            list.id,
+            today = 10L,
+            doneExpanded = true,
+            selectedLabel = "WORK",
+        )
+        assertEquals(
+            listOf("Open work", "Done work"),
+            rows.filterIsInstance<ListRows.Row.Item>().map { it.item.title },
+        )
+        assertEquals("Work", rows.filterIsInstance<ListRows.Row.Filter>().single().selectedLabel)
+        val header = rows.filterIsInstance<ListRows.Row.DoneHeader>().single()
+        assertEquals(1, header.count)
+        assertFalse(header.clearAllowed)
+
+        val all = ListRows.build(state, list.id, today = 10L, doneExpanded = true)
+        assertEquals(5, all.filterIsInstance<ListRows.Row.Item>().size)
+        assertEquals(3, all.filterIsInstance<ListRows.Row.DoneHeader>().single().count)
+        assertTrue(all.filterIsInstance<ListRows.Row.DoneHeader>().single().clearAllowed)
+    }
+
+    @Test
+    fun `a selected label that no longer exists falls back to All`() {
+        val state = state(
+            item("i-1", "A", labels = listOf("Town")),
+            item("i-2", "B", done = true, doneAt = 1L, labels = listOf("Work")),
+        )
+        assertNull(ListRows.selectedLabel(ListRows.labelChips(state, list.id), "gone"))
+        val rows = ListRows.build(
+            state,
+            list.id,
+            today = 10L,
+            doneExpanded = true,
+            selectedLabel = "Gone",
+        )
+        val filter = rows.filterIsInstance<ListRows.Row.Filter>().single()
+        assertNull(filter.selectedLabel)
+        assertEquals(listOf("Town", "Work"), filter.labels)
+        assertEquals(listOf("A", "B"), rows.filterIsInstance<ListRows.Row.Item>().map { it.item.title })
+        assertEquals(1, rows.filterIsInstance<ListRows.Row.DoneHeader>().single().count)
+        assertTrue(rows.filterIsInstance<ListRows.Row.DoneHeader>().single().clearAllowed)
     }
 
     @Test

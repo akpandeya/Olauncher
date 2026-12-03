@@ -3,6 +3,8 @@ package app.olauncher.lists
 import app.olauncher.data.AppModel
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -46,6 +48,21 @@ class ListsCaptureTest {
     }
 
     @Test
+    fun `shopping capture revives a done match instead of adding a second item`() {
+        val base = seeded()
+        val created = Lists.addItem(base, shoppingId(base), "Milk", NOW - 10_000L)
+        val doneId = created.items.single().id
+        val done = Lists.toggleDone(created, doneId, NOW - 5_000L)
+        val outcome = capture(done, AppModel.Result.Action.AddShopping(listOf("milk"))) as ListsCapture.Outcome.Added
+        assertEquals(1, outcome.added)
+        assertEquals("Shopping", outcome.listTitle)
+        val item = outcome.state.items.single()
+        assertEquals(doneId, item.id)
+        assertFalse(item.done)
+        assertNull(item.doneAt)
+    }
+
+    @Test
     fun `a plain save note lands in the Inbox`() {
         val outcome = capture(seeded(), AppModel.Result.Action.SaveNote("Call Mama"))
         assertTrue(outcome is ListsCapture.Outcome.Inbox)
@@ -61,6 +78,23 @@ class ListsCaptureTest {
         val day = LocalDate.of(2024, 3, 4)
         val outcome = capture(seeded(), AppModel.Result.Action.SaveNote("Pay rent", day)) as ListsCapture.Outcome.Inbox
         assertEquals(day.toEpochDay(), outcome.state.items.single().dueDay)
+    }
+
+    @Test
+    fun `plain note capture revives a done inbox item with its due day`() {
+        val base = seeded()
+        val created = Lists.addItem(base, inboxId(base), "Pay rent", NOW - 10_000L)
+        val doneId = created.items.single().id
+        val done = Lists.toggleDone(created, doneId, NOW - 5_000L)
+        val day = LocalDate.of(2024, 3, 4)
+        val outcome = capture(done, AppModel.Result.Action.SaveNote("  PAY   RENT ", day)) as ListsCapture.Outcome.Inbox
+        assertEquals(1, outcome.added)
+        val item = outcome.state.items.single()
+        assertEquals(doneId, item.id)
+        assertEquals("Pay rent", item.title)
+        assertFalse(item.done)
+        assertNull(item.doneAt)
+        assertEquals(day.toEpochDay(), item.dueDay)
     }
 
     @Test
@@ -95,6 +129,30 @@ class ListsCaptureTest {
         val day = LocalDate.of(2024, 5, 1)
         val outcome = capture(seeded(), AppModel.Result.Action.SaveNote("[] Groceries: milk", day)) as ListsCapture.Outcome.Added
         assertEquals(day.toEpochDay(), outcome.state.items.single().dueDay)
+    }
+
+    @Test
+    fun `checklist capture revives done items and keeps open duplicates skipped`() {
+        val base = seeded()
+        val created = Lists.addList(base, "Groceries")
+        val listId = created.list!!.id
+        var state = Lists.addItem(created.state, listId, "Milk", NOW - 10_000L)
+        val doneId = state.items.last().id
+        state = Lists.toggleDone(state, doneId, NOW - 5_000L)
+        state = Lists.addItem(state, listId, "Eggs", NOW - 4_000L)
+        val day = LocalDate.of(2024, 5, 1)
+        val outcome = capture(
+            state,
+            AppModel.Result.Action.SaveNote("[] Groceries: milk, eggs, bread", day),
+        ) as ListsCapture.Outcome.Added
+        assertEquals(2, outcome.added)
+        val items = outcome.state.items.filter { it.listId == listId }
+        assertEquals(3, items.size)
+        val revived = items.first { it.id == doneId }
+        assertFalse(revived.done)
+        assertNull(revived.doneAt)
+        assertEquals(day.toEpochDay(), revived.dueDay)
+        assertEquals(listOf("Eggs", "bread"), items.filter { it.id != doneId }.map { it.title })
     }
 
     @Test

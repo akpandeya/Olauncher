@@ -55,6 +55,9 @@ class ListDetailFragment : BaseFragment(), DetailHost {
     private var focusRequested = false
     private var focusedComposer = false
 
+    /** How many done items the expanded section currently shows. */
+    private var doneLimit = ListRows.DONE_PAGE_SIZE
+
     /** Item ids shown done but not written yet; a second tap inside the window cancels. */
     private val pendingTicks = LinkedHashSet<String>()
     private val tickJobs = HashMap<String, Job>()
@@ -172,7 +175,14 @@ class ListDetailFragment : BaseFragment(), DetailHost {
             return
         }
         val today = LocalDate.now().toEpochDay()
-        val rows = ListRows.build(state, listId, today, expanded.contains(listId))
+        val rows = ListRows.build(
+            state,
+            listId,
+            today,
+            expanded.contains(listId),
+            doneLimit,
+            effectiveLabel(listId),
+        )
         adapter.listTitle = list.title
         adapter.listMeta = metaFor(list)
         adapter.pendingDoneIds = pendingTicks.toSet()
@@ -184,6 +194,13 @@ class ListDetailFragment : BaseFragment(), DetailHost {
             }
             maybeFocusComposer(rows)
         }
+    }
+
+    /** The remembered label that still exists, or null for All. */
+    private fun effectiveLabel(listId: String): String? {
+        val selected = ListRows.selectedLabel(ListRows.labelChips(state, listId), selectedLabels[listId])
+        selectedLabels[listId] = selected
+        return selected
     }
 
     private fun metaFor(list: TodoList): String {
@@ -207,6 +224,9 @@ class ListDetailFragment : BaseFragment(), DetailHost {
             .map { it.trim() }
             .filter { it.isNotEmpty() }
         if (titles.isEmpty()) return
+        // A new item must never seem to vanish behind a label filter.
+        selectedLabels[listId] = null
+        doneLimit = ListRows.DONE_PAGE_SIZE
         Haptics.tick(binding.etQuickAdd)
         binding.etQuickAdd.setText("")
         binding.etQuickAdd.requestFocus()
@@ -228,7 +248,8 @@ class ListDetailFragment : BaseFragment(), DetailHost {
         anchor.showPopupMenu(
             R.menu.list_detail,
             configure = { menu ->
-                menu.findItem(R.id.menu_clear_done).isVisible = Lists.visibleItems(state, list.id).any { it.done }
+                menu.findItem(R.id.menu_clear_done).isVisible =
+                    effectiveLabel(list.id) == null && Lists.visibleItems(state, list.id).any { it.done }
                 menu.findItem(R.id.menu_delete_list).isVisible = !list.isInbox
             },
         ) { item ->
@@ -311,7 +332,23 @@ class ListDetailFragment : BaseFragment(), DetailHost {
     override fun onDoneToggle() {
         val listId = listId ?: return
         Haptics.tick(binding.root)
-        if (!expanded.add(listId)) expanded.remove(listId)
+        if (!expanded.add(listId)) {
+            expanded.remove(listId)
+            doneLimit = ListRows.DONE_PAGE_SIZE
+        }
+        render()
+    }
+
+    override fun onShowMore() {
+        Haptics.tick(binding.root)
+        doneLimit += ListRows.DONE_PAGE_SIZE
+        render()
+    }
+
+    override fun onFilterClick(label: String?) {
+        Haptics.tick(binding.root)
+        selectedLabels[listId ?: return] = label
+        doneLimit = ListRows.DONE_PAGE_SIZE
         render()
     }
 
@@ -390,6 +427,7 @@ class ListDetailFragment : BaseFragment(), DetailHost {
 
     override fun onDestroyView() {
         super.onDestroyView()
+        doneLimit = ListRows.DONE_PAGE_SIZE
         _binding = null
     }
 
@@ -405,5 +443,8 @@ class ListDetailFragment : BaseFragment(), DetailHost {
 
         /** Per-list composer draft, remembered for the session. */
         private val drafts = HashMap<String, String>()
+
+        /** Per-list selected label, remembered for the session; null means All. */
+        private val selectedLabels = HashMap<String, String?>()
     }
 }

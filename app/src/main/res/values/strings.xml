@@ -782,7 +782,9 @@
     <string name="lists_add_item_hint" tools:ignore="MissingTranslation">Add an item</string>
     <string name="lists_add_item" tools:ignore="MissingTranslation">Add item</string>
     <string name="lists_done_header" tools:ignore="MissingTranslation">Done (%1$d)</string>
+    <string name="lists_show_more" tools:ignore="MissingTranslation">Show more</string>
     <string name="lists_clear_done" tools:ignore="MissingTranslation">Clear done</string>
+    <string name="lists_filter_all" tools:ignore="MissingTranslation">All</string>
     <string name="lists_empty_title" tools:ignore="MissingTranslation">Nothing here yet</string>
     <string name="lists_empty_sub" tools:ignore="MissingTranslation">Type below to add the first item</string>
     <string name="lists_all_done_title" tools:ignore="MissingTranslation">All done</string>
@@ -799,9 +801,11 @@
     <string name="lists_item_check_cd" tools:ignore="MissingTranslation">Done: %1$s</string>
     <string name="lists_item_mark_done" tools:ignore="MissingTranslation">Mark done</string>
     <string name="lists_item_mark_open" tools:ignore="MissingTranslation">Mark not done</string>
+    <string name="lists_item_open" tools:ignore="MissingTranslation">Open item details</string>
     <string name="lists_item_cd_due" tools:ignore="MissingTranslation">due %1$s</string>
     <string name="lists_item_cd_overdue" tools:ignore="MissingTranslation">overdue, was due %1$s</string>
     <string name="lists_item_cd_unsynced" tools:ignore="MissingTranslation">not synced yet</string>
+    <string name="lists_item_cd_label" tools:ignore="MissingTranslation">label %1$s</string>
     <string name="lists_item_discard_title" tools:ignore="MissingTranslation">Discard changes?</string>
     <string name="lists_item_discard_message" tools:ignore="MissingTranslation">Your edits to this item will be lost.</string>
     <string name="lists_item_discard_action" tools:ignore="MissingTranslation">Discard</string>
