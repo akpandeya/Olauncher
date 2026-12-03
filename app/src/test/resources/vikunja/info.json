@@ -1,0 +1,71 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/info",
+    "query": null,
+    "auth": "none",
+    "body": null
+  },
+  "response": {
+    "status_line": "HTTP/1.1 200 OK",
+    "status": 200,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY",
+      "x-ratelimit-limit": "100",
+      "x-ratelimit-remaining": "99",
+      "x-ratelimit-reset": "1796250313",
+      "x-request-id": "BhoPzriDbfXxMLDSuCkssxhyJCLMxBRk"
+    },
+    "body": {
+      "version": "v2.8.0",
+      "frontend_url": "https://todo.example.com/",
+      "motd": "",
+      "link_sharing_enabled": false,
+      "max_file_size": "20MB",
+      "max_items_per_page": 50,
+      "available_migrators": [
+        "vikunja-file",
+        "ticktick",
+        "wekan",
+        "csv",
+        "planka"
+      ],
+      "task_attachments_enabled": true,
+      "enabled_background_providers": [
+        "upload"
+      ],
+      "totp_enabled": true,
+      "legal": {
+        "imprint_url": "",
+        "privacy_policy_url": "",
+        "links": []
+      },
+      "caldav_enabled": true,
+      "auth": {
+        "local": {
+          "enabled": true,
+          "registration_enabled": false
+        },
+        "ldap": {
+          "enabled": false
+        },
+        "openid_connect": {
+          "enabled": false,
+          "providers": null
+        }
+      },
+      "email_reminders_enabled": false,
+      "user_deletion_enabled": false,
+      "task_comments_enabled": true,
+      "demo_mode_enabled": false,
+      "webhooks_enabled": true,
+      "public_teams_enabled": false,
+      "allow_icon_changes": false,
+      "enabled_pro_features": [],
+      "concurrent_writes": false
+    }
+  }
+}

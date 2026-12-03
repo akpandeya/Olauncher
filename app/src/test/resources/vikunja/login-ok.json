@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/login",
+    "query": null,
+    "auth": "none",
+    "body": {
+      "username": "probe-thumbline",
+      "password": "<REDACTED>"
+    }
+  },
+  "response": {
+    "status_line": "HTTP/1.1 200 OK",
+    "status": 200,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json",
+      "set-cookie": [
+        "vikunja_refresh_token=<REDACTED>; Path=/api/v1/user/token/refresh; Max-Age=259200; HttpOnly; Secure; SameSite=Lax",
+        "vikunja_refresh_token=<REDACTED>; Path=/api/v2/user/token/refresh; Max-Age=259200; HttpOnly; Secure; SameSite=Lax"
+      ],
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY",
+      "x-ratelimit-limit": "10",
+      "x-ratelimit-remaining": "8",
+      "x-ratelimit-reset": "1796250265",
+      "x-request-id": "XuCQFItatjFSTNGKUyQVTOmLIycxCFYp"
+    },
+    "body": {
+      "token": "<REDACTED>"
+    }
+  }
+}
