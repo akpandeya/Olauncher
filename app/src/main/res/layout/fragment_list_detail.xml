@@ -16,6 +16,7 @@
         android:clipToPadding="false"
         android:fadingEdgeLength="32dp"
         android:overScrollMode="never"
+        android:paddingBottom="24dp"
         android:paddingHorizontal="@dimen/list_recycler_padding_horizontal"
         android:requiresFadingEdge="vertical"
         android:scrollbars="none" />
@@ -63,6 +64,8 @@
         </LinearLayout>
     </LinearLayout>
 
+    <!-- Pinned to the bottom. The recycler's bottom margin follows this row's
+         height, so no row is drawn beneath it. -->
     <LinearLayout
         android:id="@+id/composer"
         android:layout_width="match_parent"

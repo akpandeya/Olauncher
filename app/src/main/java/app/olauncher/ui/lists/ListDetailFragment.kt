@@ -10,7 +10,6 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
-import androidx.core.view.doOnLayout
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
 import androidx.lifecycle.lifecycleScope
@@ -121,6 +120,13 @@ class ListDetailFragment : BaseFragment(), DetailHost {
             val b = _binding ?: return@addOnLayoutChangeListener
             b.rvItems.updateLayoutParams<FrameLayout.LayoutParams> { topMargin = bar.height }
         }
+        // Same at the bottom: the composer's height includes the live keyboard
+        // or navigation-bar inset and grows with multi-line input, so ending
+        // the viewport at its top edge keeps rows from showing through it.
+        binding.composer.addOnLayoutChangeListener { composer, _, _, _, _, _, _, _, _ ->
+            val b = _binding ?: return@addOnLayoutChangeListener
+            b.rvItems.updateLayoutParams<FrameLayout.LayoutParams> { bottomMargin = composer.height }
+        }
         binding.root.setOnApplyWindowInsetsListener { _, insets ->
             val imeVisible = insets.isVisible(WindowInsets.Type.ime())
             val imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
@@ -149,19 +155,9 @@ class ListDetailFragment : BaseFragment(), DetailHost {
                 ),
                 right = horizontal.right,
             )
-            syncItemsBottomPadding()
             insets
         }
         binding.root.requestApplyInsets()
-        syncItemsBottomPadding()
-    }
-
-    /** Keeps the last item clear of the composer, whose height changes with the keyboard. */
-    private fun syncItemsBottomPadding() {
-        binding.composer.doOnLayout {
-            val b = _binding ?: return@doOnLayout
-            b.rvItems.updatePadding(bottom = b.composer.height + (24 * resources.displayMetrics.density).toInt())
-        }
         // A sync can change lists.json while this list is open: re-read
         // whenever the unique sync work reaches a finished state.
         WorkManager.getInstance(requireContext())
