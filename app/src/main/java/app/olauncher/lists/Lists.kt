@@ -322,6 +322,26 @@ object Lists {
     }
 
     /**
+     * Completes [itemId] only when it is currently open, so a repeated tap
+     * (double tap) during the UI refresh cannot flip an already-done item back
+     * open. A missing or deleted item is left alone.
+     */
+    fun markDoneOnce(state: ListsState, itemId: String, now: Long): ListsState {
+        val open = state.items.any { it.id == itemId && !it.done && !it.deleted }
+        return if (open) toggleDone(state, itemId, now) else state
+    }
+
+    /**
+     * Reopens [itemId] only when it is currently done, so Undo reverses a
+     * completion and never a later change (a re-tick or a delete) that landed
+     * since the tap. A missing or deleted item is left alone.
+     */
+    fun undoDoneOnce(state: ListsState, itemId: String, now: Long): ListsState {
+        val done = state.items.any { it.id == itemId && it.done && !it.deleted }
+        return if (done) toggleDone(state, itemId, now) else state
+    }
+
+    /**
      * Edits title, note and due day in one call; only fields that actually
      * changed are marked dirty. A blank title keeps the old one; the note is
      * capped at [MAX_NOTE_CHARS].

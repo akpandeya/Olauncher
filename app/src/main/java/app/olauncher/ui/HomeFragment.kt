@@ -104,6 +104,7 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
     internal var nextEventId: Long? = null
     internal var notesDialog: OlDialog? = null
     internal var contextJob: Job? = null
+    internal var noteLineJob: Job? = null
     internal var wallpaperColorsListener: WallpaperManager.OnColorsChangedListener? = null
     internal val originalShadows = HashMap<TextView, FloatArray>()
     internal val originalShadowColors = HashMap<TextView, Int>()

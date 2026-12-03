@@ -13,6 +13,7 @@ import app.olauncher.helper.MotionPolicy
 import app.olauncher.helper.SystemMotion
 import app.olauncher.ui.today.cards.GermanWebCard
 import app.olauncher.ui.today.cards.HeldCard
+import app.olauncher.ui.today.cards.ListsCard
 import app.olauncher.ui.today.cards.NextUpCard
 import app.olauncher.ui.today.cards.NotesCard
 import app.olauncher.ui.today.cards.SavedCard
@@ -111,5 +112,5 @@ interface TodayCard {
 }
 
 object TodayCards {
-    val all: List<TodayCard> = listOf(WeatherCard, GermanWebCard, NotesCard, WellbeingCard, SavedCard, NextUpCard, HeldCard)
+    val all: List<TodayCard> = listOf(WeatherCard, GermanWebCard, NotesCard, ListsCard, WellbeingCard, SavedCard, NextUpCard, HeldCard)
 }
