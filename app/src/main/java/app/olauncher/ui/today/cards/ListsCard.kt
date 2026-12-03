@@ -18,14 +18,16 @@ import app.olauncher.helper.UndoMessage
 import app.olauncher.lists.Lists
 import app.olauncher.lists.ListsState
 import app.olauncher.lists.ListsStore
-import app.olauncher.lists.ListsSync
 import app.olauncher.lists.TodoItem
+import app.olauncher.lists.applyListsUpdate
 import app.olauncher.ui.today.TodayCard
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private const val TAG = "ListsCard"
 
 /**
  * Pure selection for the Today Lists card and the home note line. The Inbox
@@ -169,15 +171,18 @@ internal class ListsCardView(
             return
         }
         scope.launch {
-            withContext(Dispatchers.IO) {
-                store.update { Lists.toggleDone(it, item.id, System.currentTimeMillis()) }
-                ListsSync.requestSoon(appContext)
+            val ticked = withContext(Dispatchers.IO) {
+                applyListsUpdate(store, appContext, TAG) { s ->
+                    Lists.markDoneOnce(s, item.id, System.currentTimeMillis())
+                }
             }
+            if (!ticked) return@launch
             render()
             UndoMessage.show(fragment.activity, context.getString(R.string.lists_undo_item_done)) {
                 AppScope.scope.launch {
-                    store.update { Lists.restoreItem(it, item, System.currentTimeMillis()) }
-                    ListsSync.requestSoon(appContext)
+                    applyListsUpdate(store, appContext, TAG) { s ->
+                        Lists.undoDoneOnce(s, item.id, System.currentTimeMillis())
+                    }
                     withContext(Dispatchers.Main) {
                         if (binding.root.isAttachedToWindow) render()
                     }

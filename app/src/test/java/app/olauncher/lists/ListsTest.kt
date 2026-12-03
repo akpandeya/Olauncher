@@ -273,6 +273,56 @@ class ListsTest {
     }
 
     @Test
+    fun `markDoneOnce completes an open item`() {
+        val state = baseState(items = listOf(localItem("i-1", localList.id, "t")))
+        val done = Lists.markDoneOnce(state, "i-1", 10L)
+        assertTrue(done.items.single().done)
+        assertEquals(10L, done.items.single().doneAt)
+        assertEquals(10L, done.items.single().updated)
+    }
+
+    @Test
+    fun `markDoneOnce leaves an already-done item done on a double tap`() {
+        val alreadyDone = localItem("i-1", localList.id, "t").copy(done = true, doneAt = 5L)
+        val state = baseState(items = listOf(alreadyDone))
+        assertEquals(state, Lists.markDoneOnce(state, "i-1", 10L))
+    }
+
+    @Test
+    fun `markDoneOnce ignores deleted and unknown items`() {
+        val deleted = baseState(items = listOf(localItem("i-1", localList.id, "t").copy(deleted = true)))
+        assertEquals(deleted, Lists.markDoneOnce(deleted, "i-1", 10L))
+        val open = baseState(items = listOf(localItem("i-1", localList.id, "t")))
+        assertEquals(open, Lists.markDoneOnce(open, "i-none", 10L))
+    }
+
+    @Test
+    fun `undoDoneOnce reopens a done item`() {
+        val alreadyDone = localItem("i-1", localList.id, "t").copy(done = true, doneAt = 5L)
+        val state = baseState(items = listOf(alreadyDone))
+        val reopened = Lists.undoDoneOnce(state, "i-1", 10L)
+        assertFalse(reopened.items.single().done)
+        assertNull(reopened.items.single().doneAt)
+        assertEquals(10L, reopened.items.single().updated)
+    }
+
+    @Test
+    fun `undoDoneOnce never ticks an open item`() {
+        val state = baseState(items = listOf(localItem("i-1", localList.id, "t")))
+        assertEquals(state, Lists.undoDoneOnce(state, "i-1", 10L))
+    }
+
+    @Test
+    fun `undoDoneOnce ignores a deleted done item and unknown ids`() {
+        val deleted = baseState(
+            items = listOf(localItem("i-1", localList.id, "t").copy(done = true, doneAt = 5L, deleted = true))
+        )
+        assertEquals(deleted, Lists.undoDoneOnce(deleted, "i-1", 10L))
+        val done = baseState(items = listOf(localItem("i-1", localList.id, "t").copy(done = true, doneAt = 5L)))
+        assertEquals(done, Lists.undoDoneOnce(done, "i-none", 10L))
+    }
+
+    @Test
     fun `edit keeps the old title when the new one is blank and caps the note at 2000`() {
         val state = baseState(items = listOf(syncedItem("i-1", localList.id, "keep me")))
         val longNote = "x".repeat(2_500)

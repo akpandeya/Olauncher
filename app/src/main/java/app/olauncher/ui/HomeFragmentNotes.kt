@@ -21,12 +21,14 @@ import app.olauncher.helper.Notes
 import app.olauncher.helper.UndoMessage
 import app.olauncher.helper.createDialog
 import app.olauncher.lists.Lists
-import app.olauncher.lists.ListsSync
 import app.olauncher.lists.ListsStore
+import app.olauncher.lists.applyListsUpdate
 import app.olauncher.ui.today.cards.ListsCardLines
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private const val TAG = "HomeFragmentNotes"
 
 private fun HomeFragment.notesStore() = NotesStore({ prefs.notesJson }, { prefs.notesJson = it })
 
@@ -44,7 +46,8 @@ internal fun HomeFragment.populateNoteLine() {
         return
     }
     val store = listsStore()
-    viewLifecycleOwner.lifecycleScope.launch {
+    noteLineJob?.cancel()
+    noteLineJob = viewLifecycleOwner.lifecycleScope.launch {
         val state = withContext(Dispatchers.IO) { store.read() }
         if (_binding == null) return@launch
         val lines = ListsCardLines.select(state, LocalDate.now())
@@ -70,15 +73,18 @@ internal fun HomeFragment.markTopNoteDone() {
             openLists()
             return@launch
         }
-        withContext(Dispatchers.IO) {
-            store.update { Lists.toggleDone(it, item.id, System.currentTimeMillis()) }
-            ListsSync.requestSoon(appContext)
+        val ticked = withContext(Dispatchers.IO) {
+            applyListsUpdate(store, appContext, TAG) { s ->
+                Lists.markDoneOnce(s, item.id, System.currentTimeMillis())
+            }
         }
+        if (!ticked) return@launch
         populateNoteLine()
         UndoMessage.show(activity, getString(R.string.lists_undo_item_done)) {
             AppScope.scope.launch {
-                store.update { Lists.restoreItem(it, item, System.currentTimeMillis()) }
-                ListsSync.requestSoon(appContext)
+                applyListsUpdate(store, appContext, TAG) { s ->
+                    Lists.undoDoneOnce(s, item.id, System.currentTimeMillis())
+                }
                 withContext(Dispatchers.Main) { populateNoteLine() }
             }
         }
