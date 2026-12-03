@@ -34,16 +34,6 @@
             app:destination="@id/todayFragment"
             app:enterAnim="@animator/today_enter"
             app:popExitAnim="@animator/today_exit" />
-        <!-- The home Lists line opens the detail screen without putting the overview
-             under it: popUpTo leaves Home on the stack, so Back returns home. -->
-        <action
-            android:id="@+id/action_mainFragment_to_listDetailFragment"
-            app:destination="@id/listDetailFragment"
-            app:popUpTo="@id/mainFragment"
-            app:enterAnim="@animator/fade_enter"
-            app:exitAnim="@animator/fade_exit"
-            app:popEnterAnim="@animator/fade_enter"
-            app:popExitAnim="@animator/fade_exit" />
     </fragment>
 
     <fragment

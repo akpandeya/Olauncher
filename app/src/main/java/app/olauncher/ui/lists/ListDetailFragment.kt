@@ -9,7 +9,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
+import android.widget.FrameLayout
 import androidx.core.view.doOnLayout
+import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
@@ -111,6 +113,14 @@ class ListDetailFragment : BaseFragment(), DetailHost {
             addFromComposer()
             true
         }
+        binding.btnBack.setOnClickListener { onBackClick() }
+        // The row height includes the live top inset; moving the list viewport
+        // (not just its content) below the bar keeps rows from drawing behind
+        // it or the status bar, including after an inset change.
+        binding.backBar.addOnLayoutChangeListener { bar, _, _, _, _, _, _, _, _ ->
+            val b = _binding ?: return@addOnLayoutChangeListener
+            b.rvItems.updateLayoutParams<FrameLayout.LayoutParams> { topMargin = bar.height }
+        }
         binding.root.setOnApplyWindowInsetsListener { _, insets ->
             val imeVisible = insets.isVisible(WindowInsets.Type.ime())
             val imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
@@ -118,6 +128,26 @@ class ListDetailFragment : BaseFragment(), DetailHost {
             val density = resources.displayMetrics.density
             binding.composer.updatePadding(
                 bottom = ImeInset.pinnedBottomPadding(imeVisible, imeBottom, navBottom + (16 * density).toInt()),
+            )
+            val bars = insets.getInsets(WindowInsets.Type.systemBars())
+            val cutout = insets.getInsets(WindowInsets.Type.displayCutout())
+            val horizontal = DetailTopInset.horizontal(
+                // Matches the 12dp base in fragment_list_detail.xml.
+                basePaddingPx = (12 * density).toInt(),
+                barsLeftPx = bars.left,
+                cutoutLeftPx = cutout.left,
+                barsRightPx = bars.right,
+                cutoutRightPx = cutout.right,
+            )
+            // Prefs.showStatusBar may hide the bar (zero inset); a cutout can
+            // still occupy the top edge in landscape, so take the larger one.
+            binding.backBar.updatePadding(
+                left = horizontal.left,
+                top = DetailTopInset.top(
+                    insets.getInsets(WindowInsets.Type.statusBars()).top,
+                    cutout.top,
+                ),
+                right = horizontal.right,
             )
             syncItemsBottomPadding()
             insets

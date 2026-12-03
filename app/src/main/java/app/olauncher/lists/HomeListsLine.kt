@@ -1,6 +1,25 @@
 package app.olauncher.lists
 
-import java.util.Locale
+/**
+ * One-shot gate for opening a screen from the home Lists line. The store read
+ * is asynchronous, so a fast second tap would otherwise push a second copy
+ * of the screen; returning home opens the gate again.
+ */
+class HomeListsLineLaunchGate {
+    private var launched = false
+
+    /** True only for the first tap until [reset]. */
+    fun tryLaunch(): Boolean {
+        if (launched) return false
+        launched = true
+        return true
+    }
+
+    /** Called when Home is back in front and the line can be used again. */
+    fun reset() {
+        launched = false
+    }
+}
 
 /**
  * Context-free rules for the home screen's one Lists line. The line shows the
@@ -57,11 +76,11 @@ object HomeListsLine {
 
     /**
      * Every list that can hold items, in the order the Lists screen draws them.
-     * Heading-only containers are left out. A list whose title is shared gets
-     * just enough of its parent path to tell the rows apart.
+     * Heading-only containers are left out. A list with a parent starts at
+     * "Parent › Title"; equal labels grow by one more ancestor until they differ.
+     * Equal full paths get numbers in picker order, never local ids.
      */
     fun choices(state: ListsState): List<Choice> {
-        val trees = Lists.listTree(state)
         val ancestors = HashMap<String, List<String>>()
         val containers = HashSet<String>()
 
@@ -70,40 +89,71 @@ object HomeListsLine {
             if (ListsOverviewPlanner.isContainer(state, node)) containers.add(node.list.id)
             node.children.forEach { walk(it, path + node.list.title) }
         }
-        trees.forEach { walk(it, emptyList()) }
+        Lists.listTree(state).forEach { walk(it, emptyList()) }
 
         val pickable = ListsOverviewPlanner.rows(state)
             .filterIsInstance<OverviewRow.ListLine>()
             .map { it.list }
             .filterNot { it.id in containers }
 
-        fun label(list: TodoList, parentDepth: Int): String {
+        fun pathLabel(list: TodoList, parentDepth: Int): String {
             val path = ancestors[list.id].orEmpty().takeLast(parentDepth) + list.title
             return path.joinToString(ListsOverviewPlanner.PATH_SEPARATOR)
         }
-        val sharedTitles = pickable.groupingBy { it.title.lowercase(Locale.ROOT) }
-            .eachCount()
-            .filterValues { it > 1 }
+
+        // The shortest label no other list shares at the same depth. A list with
+        // fewer ancestors compares at its own full path.
+        val depths = HashMap<String, Int>()
+        for (list in pickable) {
+            val max = ancestors[list.id].orEmpty().size
+            var depth = if (max == 0) 0 else 1
+            while (depth < max && pickable.any { other ->
+                other.id != list.id && pathLabel(other, minOf(depth, ancestors[other.id].orEmpty().size))
+                    .equals(pathLabel(list, depth), ignoreCase = true)
+            }) depth++
+            depths[list.id] = depth
+        }
+
+        val groups = ArrayList<MutableList<TodoList>>()
+        pickable.forEach { list ->
+            val label = pathLabel(list, depths.getValue(list.id))
+            val group = groups.firstOrNull {
+                pathLabel(it[0], depths.getValue(it[0].id)).equals(label, ignoreCase = true)
+            }
+            if (group == null) groups.add(arrayListOf(list)) else group.add(list)
+        }
+        // Unchanged labels are reserved first, so a title that already looks
+        // like "Name (1)" or "Parent › Title" cannot be stolen by a number.
+        val reserved = ArrayList<String>()
+        groups.filter { it.size == 1 }.forEach { group ->
+            reserved.add(pathLabel(group[0], depths.getValue(group[0].id)))
+        }
+        val numbered = HashMap<String, String>()
+        groups.filter { it.size > 1 }
+            .sortedBy { pickable.indexOf(it[0]) }
+            .forEach { group ->
+                val base = pathLabel(group[0], depths.getValue(group[0].id))
+                group.forEach { list ->
+                    var number = 1
+                    var candidate = "$base ($number)"
+                    while (reserved.any { it.equals(candidate, ignoreCase = true) }) {
+                        number++
+                        candidate = "$base ($number)"
+                    }
+                    reserved.add(candidate)
+                    numbered[list.id] = candidate
+                }
+            }
 
         return pickable.map { list ->
-            val rivals = if (list.title.lowercase(Locale.ROOT) in sharedTitles) {
-                pickable.filter { it.title.equals(list.title, ignoreCase = true) }
-            } else {
-                emptyList()
-            }
-            var depth = 0
-            while (depth < ancestors[list.id].orEmpty().size &&
-                rivals.count { label(it, depth) == label(list, depth) } > 1
-            ) depth++
-            val candidate = label(list, depth)
-            // Two different parents with the same title cannot be told apart by
-            // names alone; their local ids keep the picker unambiguous.
-            val label = if (rivals.count { label(it, depth) == candidate } > 1) {
-                "$candidate (${list.id})"
-            } else {
-                candidate
-            }
+            val label = numbered[list.id] ?: pathLabel(list, depths.getValue(list.id))
             Choice(list.id, label)
         }
+    }
+
+    /** The picker label of the effective list, for the settings value row. */
+    fun label(state: ListsState, line: Line): String {
+        val listId = line.listId ?: return line.title
+        return choices(state).firstOrNull { it.listId == listId }?.label ?: line.title
     }
 }

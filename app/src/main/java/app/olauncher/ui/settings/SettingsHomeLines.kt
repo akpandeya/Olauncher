@@ -361,8 +361,8 @@ internal fun SettingsFragment.populateHomeListsChoice() {
         val store = ListsStore(requireContext())
         val state = withContext(Dispatchers.IO) { store.read() }
         if (_binding == null) return@launch
-        binding.homeListsChoice.text =
-            HomeListsLine.select(state, prefs.homeListsId, getString(R.string.lists_title)).title
+        val effective = HomeListsLine.select(state, prefs.homeListsId, getString(R.string.lists_title))
+        binding.homeListsChoice.text = HomeListsLine.label(state, effective)
     }
 }
 
