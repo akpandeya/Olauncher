@@ -67,6 +67,7 @@ import app.olauncher.helper.RotationInterval
 import app.olauncher.helper.setPlainWallpaperByTheme
 import app.olauncher.helper.showToast
 import app.olauncher.listener.ViewSwipeTouchListener
+import app.olauncher.lists.HomeListsLineLaunchGate
 import app.olauncher.wellbeing.ScreenTimeCue
 import app.olauncher.wellbeing.WindDownWorker
 import kotlinx.coroutines.Dispatchers
@@ -103,6 +104,7 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
     internal var nextEventId: Long? = null
     internal var contextJob: Job? = null
     internal var noteLineJob: Job? = null
+    internal val listsLineLaunchGate = HomeListsLineLaunchGate()
     internal var wallpaperColorsListener: WallpaperManager.OnColorsChangedListener? = null
     internal val originalShadows = HashMap<TextView, FloatArray>()
     internal val originalShadowColors = HashMap<TextView, Int>()
@@ -155,6 +157,7 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
     override fun onResume() {
         super.onResume()
         homeVisible = true
+        listsLineLaunchGate.reset()
         setHomeAlignment()
         populateHomeScreen(false)
         populateShortcuts()

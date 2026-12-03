@@ -3,6 +3,27 @@ package app.olauncher.lists
 import java.util.Locale
 
 /**
+ * One-shot gate for opening a screen from the home Lists line. The store read
+ * is asynchronous, so a fast second tap would otherwise push a second copy
+ * of the screen; returning home opens the gate again.
+ */
+class HomeListsLineLaunchGate {
+    private var launched = false
+
+    /** True only for the first tap until [reset]. */
+    fun tryLaunch(): Boolean {
+        if (launched) return false
+        launched = true
+        return true
+    }
+
+    /** Called when Home is back in front and the line can be used again. */
+    fun reset() {
+        launched = false
+    }
+}
+
+/**
  * Context-free rules for the home screen's one Lists line. The line shows the
  * chosen list's own open item count, falling back to Shopping and then to the
  * Lists overview. Neither selection nor formatting touches Android or the

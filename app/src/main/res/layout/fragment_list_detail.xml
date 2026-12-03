@@ -20,6 +20,46 @@
         android:requiresFadingEdge="vertical"
         android:scrollbars="none" />
 
+    <!-- Pinned above the recycler, never one of its rows. The insets listener
+         adds the status bar / cutout height as top padding, so this opaque row
+         covers the system bar as well as any list content scrolling beneath. -->
+    <LinearLayout
+        android:id="@+id/backBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="?attr/todayScrimColor"
+        android:clickable="true"
+        android:orientation="vertical"
+        android:paddingHorizontal="12dp">
+
+        <LinearLayout
+            android:id="@+id/btnBack"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="?attr/selectableItemBackground"
+            android:contentDescription="@string/lists_back"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:minHeight="56dp"
+            android:minWidth="96dp"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="4dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_chevron_start" />
+
+            <TextView
+                style="@style/TodayCardLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:importantForAccessibility="no"
+                android:text="@string/lists_title" />
+        </LinearLayout>
+    </LinearLayout>
+
     <LinearLayout
         android:id="@+id/composer"
         android:layout_width="match_parent"

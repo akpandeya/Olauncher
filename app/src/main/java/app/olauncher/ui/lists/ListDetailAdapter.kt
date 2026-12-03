@@ -90,7 +90,6 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
     ) : RecyclerView.ViewHolder(binding.root) {
 
         init {
-            binding.btnBack.setOnClickListener { host.onBackClick() }
             binding.btnOverflow.setOnClickListener { host.onOverflowClick(binding.btnOverflow) }
         }
 

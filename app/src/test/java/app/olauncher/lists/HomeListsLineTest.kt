@@ -39,6 +39,16 @@ class HomeListsLineTest {
     )
 
     @Test
+    fun `a one-shot launch gate ignores a fast second tap until Home is back`() {
+        val gate = HomeListsLineLaunchGate()
+        assertTrue(gate.tryLaunch())
+        assertFalse(gate.tryLaunch())
+        assertFalse(gate.tryLaunch())
+        gate.reset()
+        assertTrue(gate.tryLaunch())
+    }
+
+    @Test
     fun `a chosen list other than Shopping wins with its own open count`() {
         val state = ListsState(
             lists = lists,

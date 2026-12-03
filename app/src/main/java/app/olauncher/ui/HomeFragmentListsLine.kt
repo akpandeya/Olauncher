@@ -6,6 +6,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
 import app.olauncher.R
 import app.olauncher.lists.HomeListsLine
+import app.olauncher.lists.HomeListsLineLaunchGate
 import app.olauncher.lists.ListsStore
 import app.olauncher.ui.lists.ListsFragment
 import kotlinx.coroutines.Dispatchers
@@ -53,35 +54,30 @@ internal fun HomeFragment.populateListsLine() {
     }
 }
 
-/** Tap on the line: open its list detail directly, or the Lists screen when there is no list. */
+/**
+ * Tap on the line: go through the Lists overview to the chosen list's detail.
+ * That leaves the back stack home → lists → detail, so both the pinned Back
+ * button and the system gesture land on the overview first.
+ */
 internal fun HomeFragment.openChosenList() {
-    if (_binding == null) return
+    if (_binding == null || !listsLineLaunchGate.tryLaunch()) return
     val store = listsStore()
     val chosenId = prefs.homeListsId
     viewLifecycleOwner.lifecycleScope.launch {
         val state = withContext(Dispatchers.IO) { store.read() }
         if (_binding == null) return@launch
         val line = HomeListsLine.select(state, chosenId, getString(R.string.lists_title))
-        if (line.listId == null) {
-            openLists()
-            return@launch
-        }
-        try {
-            findNavController().navigate(
-                R.id.action_mainFragment_to_listDetailFragment,
-                bundleOf(ListsFragment.ARG_LIST_ID to line.listId),
-            )
-        } catch (e: Exception) {
-            android.util.Log.w("HomeFragment", "openChosenList failed", e)
-        }
+        openLists(line.listId)
     }
 }
 
-/** Opens the Lists overview from the home line. */
-internal fun HomeFragment.openLists() {
+/** Opens the Lists overview from the home line, optionally with a list to open once. */
+internal fun HomeFragment.openLists(listId: String? = null) {
+    val args = listId?.let { bundleOf(ListsFragment.ARG_LIST_ID to it) }
     try {
-        findNavController().navigate(R.id.action_global_listsFragment)
+        findNavController().navigate(R.id.action_global_listsFragment, args)
     } catch (e: Exception) {
+        listsLineLaunchGate.reset()
         android.util.Log.w("HomeFragment", "openLists failed", e)
     }
 }

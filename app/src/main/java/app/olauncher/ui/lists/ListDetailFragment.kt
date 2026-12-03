@@ -111,6 +111,13 @@ class ListDetailFragment : BaseFragment(), DetailHost {
             addFromComposer()
             true
         }
+        binding.btnBack.setOnClickListener { onBackClick() }
+        // Row height includes the live top inset, so the first list row always
+        // starts below both the pinned button and the status bar/cutout.
+        binding.backBar.addOnLayoutChangeListener { bar, _, _, _, _, _, _, _, _ ->
+            val b = _binding ?: return@addOnLayoutChangeListener
+            b.rvItems.updatePadding(top = bar.height)
+        }
         binding.root.setOnApplyWindowInsetsListener { _, insets ->
             val imeVisible = insets.isVisible(WindowInsets.Type.ime())
             val imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
@@ -118,6 +125,14 @@ class ListDetailFragment : BaseFragment(), DetailHost {
             val density = resources.displayMetrics.density
             binding.composer.updatePadding(
                 bottom = ImeInset.pinnedBottomPadding(imeVisible, imeBottom, navBottom + (16 * density).toInt()),
+            )
+            // Prefs.showStatusBar may hide the bar (zero inset); a cutout can
+            // still occupy the top edge in landscape, so take the larger one.
+            binding.backBar.updatePadding(
+                top = DetailTopInset.top(
+                    insets.getInsets(WindowInsets.Type.statusBars()).top,
+                    insets.getInsets(WindowInsets.Type.displayCutout()).top,
+                ),
             )
             syncItemsBottomPadding()
             insets
