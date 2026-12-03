@@ -7,6 +7,8 @@ import java.net.URLEncoder
 import java.time.ZoneId
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runInterruptible
 import org.json.JSONArray
 import org.json.JSONException
@@ -42,12 +44,12 @@ open class VikunjaApi(baseUrl: String, private val zone: ZoneId = ZoneId.systemD
     /**
      * Signs in with username and password (`POST /api/v1/login`, no auth).
      * 200 returns `{token}` — a JWT used for the one [routes]/[createToken]
-     * calls; 403 is wrong credentials, 412 means TOTP is required (and a
-     * wrong TOTP passcode is answered with Vikunja's invalid-passcode error,
-     * which [decodeLogin] also maps to [LoginResult.TotpRequired]; the user
-     * then completes the second factor or creates the API token in the web
-     * UI), 429 the login rate limit. The password is sent as typed; the
-     * username and the optional TOTP passcode are only trimmed.
+     * calls; 403 is wrong credentials, 412 means TOTP is required, 429 the
+     * login rate limit. A wrong TOTP passcode is answered with Vikunja's
+     * invalid-passcode error, which [decodeLogin] maps to
+     * [LoginResult.TotpInvalid] when a passcode was sent and
+     * [LoginResult.TotpRequired] otherwise. The password is sent as typed;
+     * the username and the optional TOTP passcode are only trimmed.
      */
     suspend fun login(username: String, password: String, totpPasscode: String? = null): LoginResult {
         val body = JSONObject()
@@ -56,7 +58,7 @@ open class VikunjaApi(baseUrl: String, private val zone: ZoneId = ZoneId.systemD
             .apply { if (!totpPasscode.isNullOrBlank()) put("totp_passcode", totpPasscode.trim()) }
         return onIo(LoginResult::NetworkError) {
             val raw = callBlocking("POST", LOGIN_PATH, body.toString(), auth = null)
-            decodeLogin(raw.status, raw.body)
+            decodeLogin(raw.status, raw.body, totpPasscode)
         }
     }
 
@@ -64,21 +66,27 @@ open class VikunjaApi(baseUrl: String, private val zone: ZoneId = ZoneId.systemD
      * Maps one login to a [LoginResult], context-free so tests can drive it
      * directly. A 2xx body counts as [LoginResult.Ok] only with a non-blank
      * `token`; anything else (non-JSON, missing token) is
-     * [LoginResult.ServerError] with the actual status.
+     * [LoginResult.ServerError] with the actual status. A rejected second
+     * factor is [LoginResult.TotpInvalid] when [totpPasscode] was sent and
+     * [LoginResult.TotpRequired] only when none was sent.
      */
-    fun decodeLogin(status: Int, body: String?): LoginResult = when {
-        // Vikunja answers a wrong TOTP passcode with its invalid-passcode
-        // error body instead of a dedicated status; the passcode was reached,
-        // so the problem is the second factor, not the credentials. This must
-        // win over the plain status mappings below.
-        status !in 200..299 && body.orEmpty().lowercase().contains(INVALID_PASSCODE_MESSAGE) -> LoginResult.TotpRequired
-        status == 412 -> LoginResult.TotpRequired
-        status == 403 -> LoginResult.InvalidCredentials
-        status == 429 -> LoginResult.RateLimited
-        status !in 200..299 -> LoginResult.ServerError(status)
-        else -> {
-            val token = body?.takeIf { it.isNotBlank() }?.let { jsonOrNull(it) }?.optString("token").orEmpty()
-            if (token.isBlank()) LoginResult.ServerError(status) else LoginResult.Ok(token)
+    fun decodeLogin(status: Int, body: String?, totpPasscode: String? = null): LoginResult {
+        val passcodeSent = !totpPasscode.isNullOrBlank()
+        return when {
+            // Vikunja answers a wrong TOTP passcode with its invalid-passcode
+            // error body instead of a dedicated status; the passcode was
+            // reached, so the problem is the second factor, not the
+            // credentials. This must win over the plain status mappings below.
+            status !in 200..299 && body.orEmpty().lowercase().contains(INVALID_PASSCODE_MESSAGE) ->
+                if (passcodeSent) LoginResult.TotpInvalid else LoginResult.TotpRequired
+            status == 412 -> if (passcodeSent) LoginResult.TotpInvalid else LoginResult.TotpRequired
+            status == 403 -> LoginResult.InvalidCredentials
+            status == 429 -> LoginResult.RateLimited
+            status !in 200..299 -> LoginResult.ServerError(status)
+            else -> {
+                val token = body?.takeIf { it.isNotBlank() }?.let { jsonOrNull(it) }?.optString("token").orEmpty()
+                if (token.isBlank()) LoginResult.ServerError(status) else LoginResult.Ok(token)
+            }
         }
     }
 
@@ -117,7 +125,9 @@ open class VikunjaApi(baseUrl: String, private val zone: ZoneId = ZoneId.systemD
      * All projects visible to the token (`GET /api/v1/projects`), following
      * `x-pagination-total-pages` across pages (50 per page, hard cap [MAX_PAGES])
      * and dropping archived projects. The body of the returned [VResult.Ok]
-     * is one combined JSON array.
+     * is one combined JSON array. A missing or unusable header, a claim beyond
+     * [MAX_PAGES] or a corrupt page entry is [VResult.Http], never a silently
+     * partial [VResult.Ok].
      */
     suspend fun projects(token: String): VResult = onIo(VResult::Network) { paged(token) { page ->
         "${PROJECTS_PATH}?page=$page&per_page=$PER_PAGE"
@@ -133,7 +143,9 @@ open class VikunjaApi(baseUrl: String, private val zone: ZoneId = ZoneId.systemD
      * All tasks the token can see, filtered to open tasks plus tasks completed
      * in the last 30 days (`GET /api/v1/tasks?filter=…`), following
      * `x-pagination-total-pages` across pages (50 per page, hard cap [MAX_PAGES]).
-     * The body of the returned [VResult.Ok] is one combined JSON array.
+     * The body of the returned [VResult.Ok] is one combined JSON array; the
+     * same pagination failures as [projects] are [VResult.Http], never a
+     * silently partial [VResult.Ok].
      */
     suspend fun tasks(token: String, filter: String = TASK_FILTER): VResult {
         val encoded = URLEncoder.encode(filter, "UTF-8")
@@ -186,7 +198,11 @@ open class VikunjaApi(baseUrl: String, private val zone: ZoneId = ZoneId.systemD
     // ---- Plumbing ----
 
     /** One raw exchange: status, scrubbed body, pagination header. */
-    data class Raw(val status: Int, val body: String?, val totalPages: Int?)
+    data class Raw(val status: Int, val body: String?, val totalPages: Int?) {
+        /** A body can hold a credential; only its size is ever printed. */
+        override fun toString(): String =
+            "Raw(status=$status, bodyChars=${body?.length ?: 0}, totalPages=$totalPages)"
+    }
 
     /**
      * Runs one blocking exchange on `Dispatchers.IO` through
@@ -199,6 +215,9 @@ open class VikunjaApi(baseUrl: String, private val zone: ZoneId = ZoneId.systemD
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
+        // A cancelled caller must surface as cancellation, never as a bogus
+        // network error — e.g. the interrupt `runInterruptible` delivers.
+        currentCoroutineContext().ensureActive()
         networkError(e.javaClass.simpleName)
     }
 
@@ -208,17 +227,26 @@ open class VikunjaApi(baseUrl: String, private val zone: ZoneId = ZoneId.systemD
         var lastTotalPages = 0
         var page = 1
         while (page <= MAX_PAGES) {
+            // Cancellation surfaces as the interrupt `runInterruptible`
+            // delivered; between blocking calls only this flag is visible.
+            if (Thread.currentThread().isInterrupted) throw InterruptedException()
             val raw = callBlocking("GET", pathFor(page), null, token)
             val result = decode(raw)
             if (result !is VResult.Ok) return result
+            // Without a usable header the list would be silently partial:
+            // the caller must never mistake it for everything the server has.
+            val totalPages = result.totalPages ?: return VResult.Http(result.status)
+            if (totalPages > MAX_PAGES) return VResult.Http(result.status)
             lastStatus = result.status
-            lastTotalPages = result.totalPages ?: 1
+            lastTotalPages = totalPages
             val bodyText = result.body
             if (bodyText == null) return VResult.Http(result.status)
             val array = if (bodyText.isBlank()) JSONArray() else jsonArrayOrNull(bodyText)
                 ?: return VResult.Http(result.status)
             for (i in 0 until array.length()) {
-                val project = array.optJSONObject(i) ?: continue
+                // A non-object entry is corrupt data: dropping it would hide
+                // tasks/projects the caller believes were synced.
+                val project = array.optJSONObject(i) ?: return VResult.Http(result.status)
                 if (!project.optBoolean(IS_ARCHIVED_FIELD, false)) combined.put(project)
             }
             if (page >= lastTotalPages) break
@@ -373,8 +401,11 @@ sealed class LoginResult {
     /** The username or password is wrong (HTTP 403). */
     object InvalidCredentials : LoginResult()
 
-    /** The account requires a TOTP second factor (HTTP 412). */
+    /** The account requires a TOTP second factor and none was sent (HTTP 412). */
     object TotpRequired : LoginResult()
+
+    /** A TOTP passcode was sent and the server rejected it. */
+    object TotpInvalid : LoginResult()
 
     /** The login rate limit was hit (HTTP 429). */
     object RateLimited : LoginResult()

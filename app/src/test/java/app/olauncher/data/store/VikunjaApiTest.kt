@@ -9,6 +9,11 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -70,6 +75,32 @@ class VikunjaApiTest {
             LoginResult.ServerError(500),
             LoginResult.NetworkError("IOException"),
         ).forEach { error -> assertFalse(error.toString(), error.toString().contains(TEST_TOKEN)) }
+    }
+
+    @Test
+    fun `a sent passcode the server rejects is TotpInvalid, TotpRequired only when none was sent`() {
+        val invalidPasscode = """{"code":4012,"message":"invalid totp passcode"}"""
+        assertEquals(LoginResult.TotpInvalid, api().decodeLogin(400, invalidPasscode, totpPasscode = "123456"))
+        assertEquals(
+            "a 412 after a sent passcode is a rejected second factor too",
+            LoginResult.TotpInvalid,
+            api().decodeLogin(412, """{"message":"totp"}""", totpPasscode = "123456"),
+        )
+        // None sent: TotpRequired, as before.
+        assertEquals(LoginResult.TotpRequired, api().decodeLogin(412, """{"message":"totp"}"""))
+        assertEquals(LoginResult.TotpRequired, api().decodeLogin(400, invalidPasscode))
+    }
+
+    @Test
+    fun `login with a passcode the server rejects reports TotpInvalid`() = runBlocking {
+        assertEquals(
+            LoginResult.TotpInvalid,
+            canned(Response(400, """{"message":"Invalid TOTP passcode."}""")).api.login("probe", "nope", totpPasscode = "123456"),
+        )
+        assertEquals(
+            LoginResult.TotpRequired,
+            canned(Response(412, """{"message":"totp enabled"}""")).api.login("probe", "nope"),
+        )
     }
 
     @Test
@@ -199,12 +230,80 @@ class VikunjaApiTest {
     }
 
     @Test
-    fun `the page cap is 20 whatever the server claims`() = runBlocking {
-        val api = canned(Response(200, "[]", totalPages = "99")).api
+    fun `a total-pages claim beyond the cap fails before the second page`() = runBlocking {
+        val api = canned(Response(200, """[{"id":1}]""", totalPages = "99")).api
+        val result = api.tasks(TEST_TOKEN)
+        assertEquals(VResult.Http(200), result)
+        assertEquals("no page 2 is fetched for a hopeless claim", 1, api.connections.size)
+    }
+
+    @Test
+    fun `a claim of exactly the cap pages is followed in full`() = runBlocking {
+        val api = canned(Response(200, """[{"id":1}]""", totalPages = "${VikunjaApi.MAX_PAGES}")).api
         val result = api.tasks(TEST_TOKEN)
         result as VResult.Ok
-        assertEquals(20, api.connections.size)
-        assertEquals("[]", result.body)
+        assertEquals(VikunjaApi.MAX_PAGES, api.connections.size)
+    }
+
+    @Test
+    fun `paging without a usable total-pages header fails instead of returning partial data`() = runBlocking {
+        val missing = canned(Response(200, """[{"id":1}]""")).api
+        assertEquals(VResult.Http(200), missing.projects(TEST_TOKEN))
+        assertEquals(1, missing.connections.size)
+        val unparseable = canned(Response(200, """[{"id":1}]""", totalPages = "soon")).api
+        assertEquals(VResult.Http(200), unparseable.projects(TEST_TOKEN))
+        assertEquals(1, unparseable.connections.size)
+    }
+
+    @Test
+    fun `a page entry that is not a json object fails the whole fetch`() = runBlocking {
+        val api = canned(Response(200, """[{"id":7,"title":"Inbox"},"garbage"]""", totalPages = "1")).api
+        assertEquals(VResult.Http(200), api.projects(TEST_TOKEN))
+        assertEquals(1, api.connections.size)
+    }
+
+    @Test
+    fun `Raw's toString carries the shape but never the body`() {
+        val raw = VikunjaApi.Raw(200, "secret body with $TEST_TOKEN", 3)
+        val printed = raw.toString()
+        assertTrue(printed, printed.contains("status=200"))
+        assertTrue(printed, printed.contains("totalPages=3"))
+        assertTrue(printed, printed.contains("bodyChars="))
+        assertFalse(printed, printed.contains("secret"))
+        assertFalse(printed, printed.contains(TEST_TOKEN))
+    }
+
+    @Test
+    fun `an interrupted paging loop aborts instead of returning partial data`() = runBlocking {
+        val api = HookedApi { Thread.currentThread().interrupt() }
+        // runInterruptible reports the interrupt as a cancellation: no result at all.
+        val thrown = runCatching { api.tasks(TEST_TOKEN) }.exceptionOrNull()
+        assertTrue("expected a cancellation, got $thrown", thrown is CancellationException)
+        assertEquals("page 3 is never fetched", 2, api.connections.size)
+        assertFalse("the interrupt never reaches the caller's thread", Thread.currentThread().isInterrupted)
+    }
+
+    @Test
+    fun `a network error is not reported once the caller is cancelled`() = runBlocking {
+        var caller: Job? = null
+        val api = HookedApi {
+            caller?.cancel()
+            Thread.currentThread().interrupt()
+        }
+        val outcome = CompletableDeferred<Throwable?>()
+        // LAZY: the caller job is captured before the coroutine runs at all,
+        // so the hook cannot fire before `caller` is set.
+        val child = launch(start = CoroutineStart.LAZY) {
+            outcome.complete(runCatching { api.tasks(TEST_TOKEN) }.exceptionOrNull())
+        }
+        caller = child
+        child.start()
+        child.join()
+        val thrown = outcome.await()
+        assertTrue(
+            "cancellation must win over a network error, got $thrown",
+            thrown is CancellationException,
+        )
     }
 
     @Test
@@ -346,6 +445,22 @@ class VikunjaApiTest {
     /** A plain api for the context-free decoders ([VikunjaApi.decodeLogin]); no network. */
     private fun api(): VikunjaApi = VikunjaApi(BASE, ZONE)
 
+    /**
+     * A two-page server whose second page's connection runs [onSecondPage]
+     * when asked for its status — for interrupting or cancelling mid-paging.
+     */
+    private class HookedApi(private val onSecondPage: () -> Unit) : VikunjaApi(BASE, ZONE) {
+        val connections = mutableListOf<FakeVikunjaConnection>()
+
+        override fun openConnection(url: URL): HttpURLConnection = FakeVikunjaConnection(url).apply {
+            connections += this
+            status = 200
+            body = """[{"id":1}]"""
+            headers[VikunjaApi.TOTAL_PAGES_HEADER] = "3"
+            if (connections.size == 2) onResponseCode = onSecondPage
+        }
+    }
+
     private fun cannedQueue(responses: List<Response>) = Canned(responses).api
 
     /** Key order independent form of a JSON value (the test org.json has no `similar`). */
@@ -386,6 +501,9 @@ private class FakeVikunjaConnection(url: URL) : HttpURLConnection(url) {
     /** Makes [getResponseCode] fail like an unreachable server. */
     var failResponseCodeWith: IOException? = null
 
+    /** Runs when [getResponseCode] is asked, before the canned answer. */
+    var onResponseCode: (() -> Unit)? = null
+
     var disconnects: Int = 0
         private set
 
@@ -410,6 +528,7 @@ private class FakeVikunjaConnection(url: URL) : HttpURLConnection(url) {
     override fun getOutputStream(): OutputStream = out
 
     override fun getResponseCode(): Int {
+        onResponseCode?.invoke()
         failResponseCodeWith?.let { throw it }
         return status
     }

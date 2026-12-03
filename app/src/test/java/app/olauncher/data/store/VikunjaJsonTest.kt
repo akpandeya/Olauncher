@@ -9,6 +9,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -207,9 +208,70 @@ class VikunjaJsonTest {
         assertEquals(7L, onlyList.getLong("project_id"))
         assertEquals("title unchanged", "Buy oat milk", onlyList.getString("title"))
 
-        // A list move without a resolved project id cannot be expressed; the server value is kept.
-        val noProject = JSONObject(VikunjaJson.mergeFields(server, item, setOf(ItemField.LIST), ZONE, projectId = null)!!)
-        assertEquals(8L, noProject.getLong("project_id"))
+        // A list move without a resolvable project id must fail, not silently keep the old list.
+        assertNull(VikunjaJson.mergeFields(server, item, setOf(ItemField.LIST), ZONE, projectId = null))
+    }
+
+    @Test
+    fun `a list move without a positive project id fails instead of silently keeping the old list`() {
+        val server = fixtureBody("task-read-one.json")
+        val item = TodoItem(id = "i-1", listId = "l-1", serverId = 1, title = "x", created = 1, updated = 2)
+        assertNull(VikunjaJson.mergeFields(server, item, setOf(ItemField.LIST), ZONE, projectId = null))
+        assertNull(VikunjaJson.mergeFields(server, item, setOf(ItemField.LIST), ZONE, projectId = 0L))
+        assertNull(VikunjaJson.mergeFields(server, item, setOf(ItemField.LIST), ZONE, projectId = -3L))
+        // With a valid id the move is written.
+        val moved = JSONObject(VikunjaJson.mergeFields(server, item, setOf(ItemField.LIST), ZONE, projectId = 7L)!!)
+        assertEquals(7L, moved.getLong("project_id"))
+        // Other dirty fields are unaffected by the rule.
+        assertNotNull(VikunjaJson.mergeFields(server, item, setOf(ItemField.TITLE), ZONE, projectId = null))
+    }
+
+    @Test
+    fun `mergeFields fails unless the server object is the item's own task with every full-update field`() {
+        val server = fixtureBody("task-read-one.json")
+        val item = TodoItem(id = "i-1", listId = "l-1", serverId = 1, title = "x", created = 1, updated = 2)
+        // A different server row is not the item's task.
+        assertNull(VikunjaJson.mergeFields(server, item.copy(serverId = 2), ItemField.ALL, ZONE))
+        // Neither is a task that has not been created on the server yet.
+        assertNull(VikunjaJson.mergeFields(server, item.copy(serverId = null), ItemField.ALL, ZONE))
+        // Missing any field POST /tasks/{id} would clear fails the merge.
+        for (field in listOf("title", "description", "done", "due_date", "priority", "project_id")) {
+            val broken = JSONObject(server)
+            broken.remove(field)
+            assertNull("missing $field must fail", VikunjaJson.mergeFields(broken.toString(), item, ItemField.ALL, ZONE))
+        }
+    }
+
+    @Test
+    fun `parseTask fails unless project_id title done and due_date are present`() {
+        val base = JSONObject(fixtureBody("task-read-one.json"))
+        assertNull(VikunjaJson.parseTask(base.put("project_id", 0).toString(), ZONE))
+        assertNull(VikunjaJson.parseTask(base.put("project_id", -8).toString(), ZONE))
+        for (field in listOf("title", "done", "due_date")) {
+            val broken = JSONObject(fixtureBody("task-read-one.json"))
+            broken.remove(field)
+            assertNull("missing $field must fail", VikunjaJson.parseTask(broken.toString(), ZONE))
+        }
+    }
+
+    @Test
+    fun `a set date that fails to parse fails the task and the task list, never silently null`() {
+        val base = fixtureBody("task-read-one.json")
+        assertNull(VikunjaJson.parseTask(JSONObject(base).put("due_date", "not a date").toString(), ZONE))
+        assertNull(VikunjaJson.parseTask(JSONObject(base).put("done_at", "2026-13-45").toString(), ZONE))
+        assertNull(VikunjaJson.parseTask(JSONObject(base).put("created", "garbage").toString(), ZONE))
+        assertNull(VikunjaJson.parseTask(JSONObject(base).put("updated", "2026-99-99").toString(), ZONE))
+        // The zero sentinel stays "unset"; the task itself still parses.
+        assertNull(VikunjaJson.parseTask(JSONObject(base).put("due_date", VikunjaJson.ZERO_TIME).toString(), ZONE)!!.dueDay)
+        // A missing due_date key is not the zero sentinel: the field must be present.
+        val absent = JSONObject(base)
+        absent.remove("due_date")
+        assertNull(VikunjaJson.parseTask(absent.toString(), ZONE))
+
+        // And one broken task fails the whole list — it must not shrink silently.
+        val broken = JSONObject(base).put("id", 4).put("due_date", "garbage")
+        val list = JSONArray().put(JSONObject(base)).put(broken).toString()
+        assertNull(VikunjaJson.parseTasks(list, ZONE))
     }
 
     @Test

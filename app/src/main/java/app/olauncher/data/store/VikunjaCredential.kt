@@ -16,6 +16,14 @@ data class VikunjaCredential(
     val username: String,
     val tokenId: Long,
 ) {
+    init {
+        // A half-credential is worse than none: the sync would run against a
+        // token that cannot work or revoke the wrong server row.
+        require(token.startsWith(VikunjaApi.TOKEN_PREFIX)) { "token must start with the tk_ prefix" }
+        require(username.isNotBlank()) { "username must not be blank" }
+        require(tokenId > 0) { "tokenId must be positive" }
+    }
+
     /** Redacts the token: a stray `"$credential"` in a log or error must not leak it. */
     override fun toString(): String = "VikunjaCredential(token=[redacted], username=$username, tokenId=$tokenId)"
 }

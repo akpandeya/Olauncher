@@ -101,7 +101,10 @@ object VikunjaJson {
         )
     }
 
-    /** Parses a task list body; null when the body is not a task array. */
+    /**
+     * Parses a task list body; null when the body is not a task array or any
+     * entry fails to parse — one broken task never silently shrinks the list.
+     */
     fun parseTasks(body: String, zone: ZoneId = ZoneId.systemDefault()): List<VikunjaTask>? {
         val array = jsonArrayOrNull(body) ?: return null
         val tasks = ArrayList<VikunjaTask>(array.length())
@@ -119,20 +122,38 @@ object VikunjaJson {
     private fun parseTask(obj: JSONObject, zone: ZoneId): VikunjaTask? {
         val id = obj.optLong("id")
         if (id <= 0) return null
+        val projectId = obj.optLong("project_id")
+        if (projectId <= 0) return null
+        if (!obj.has("title") || !obj.has("done") || !obj.has("due_date")) return null
+        val doneRaw = obj.optString("done_at", ZERO_TIME)
+        val doneAtMillis = parseInstant(doneRaw)
+        if (doneAtMillis == null && isTimestampSet(doneRaw)) return null
+        val dueRaw = obj.optString("due_date", ZERO_TIME)
+        val dueDay = parseDueDay(dueRaw, zone)
+        if (dueDay == null && isTimestampSet(dueRaw)) return null
+        val createdRaw = obj.optString("created", ZERO_TIME)
+        val createdMillis = parseInstant(createdRaw)
+        if (createdMillis == null && isTimestampSet(createdRaw)) return null
+        val updatedRaw = obj.optString("updated")
+        val updatedMillis = parseInstant(updatedRaw)
+        if (updatedMillis == null && isTimestampSet(updatedRaw)) return null
         return VikunjaTask(
             id = id,
-            projectId = obj.optLong("project_id"),
+            projectId = projectId,
             title = obj.optString("title"),
             description = obj.optString("description"),
             done = obj.optBoolean("done", false),
-            doneAtMillis = parseInstant(obj.optString("done_at", ZERO_TIME)),
-            dueDay = parseDueDay(obj.optString("due_date", ZERO_TIME), zone),
+            doneAtMillis = doneAtMillis,
+            dueDay = dueDay,
             priority = obj.optInt("priority"),
-            createdMillis = parseInstant(obj.optString("created", ZERO_TIME)),
-            updatedMillis = parseInstant(obj.optString("updated", ZERO_TIME)),
-            updatedRaw = obj.optString("updated"),
+            createdMillis = createdMillis,
+            updatedMillis = updatedMillis,
+            updatedRaw = updatedRaw,
         )
     }
+
+    /** True when the text is a real timestamp, not absent/blank/the zero sentinel — a parse failure on it must fail. */
+    private fun isTimestampSet(raw: String): Boolean = !raw.isNullOrBlank() && raw != ZERO_TIME
 
     /** Parses the signed-in user; null when the body is not the user object. */
     fun parseUser(body: String): VikunjaUser? {
@@ -187,8 +208,11 @@ object VikunjaJson {
      *
      * The server's `done_at`, `priority` and everything else stay untouched:
      * the server sets `done_at` itself when `done` flips. A null due day is
-     * written as the server's zero-date sentinel. Returns null when the
-     * server body is not the task object — never a silently wrong update.
+     * written as the server's zero-date sentinel. Returns null — never a
+     * silently wrong update — when the server body is not the item's own task
+     * object (`id` must match [TodoItem.serverId]) with all of
+     * [MERGE_REQUIRED_FIELDS] present, or when a dirty [ItemField.LIST] move
+     * has no positive [projectId] to move the task to.
      */
     fun mergeFields(
         serverTaskJson: String,
@@ -198,15 +222,25 @@ object VikunjaJson {
         projectId: Long? = null,
     ): String? {
         val server = jsonObjectOrNull(serverTaskJson) ?: return null
+        val serverId = item.serverId ?: return null
+        if (server.optLong("id") != serverId) return null
+        MERGE_REQUIRED_FIELDS.forEach { if (!server.has(it)) return null }
         if (ItemField.TITLE in dirtyFields) server.put("title", item.title)
         if (ItemField.NOTE in dirtyFields) server.put("description", item.note)
         if (ItemField.DONE in dirtyFields) server.put("done", item.done)
         if (ItemField.DUE in dirtyFields) {
             server.put("due_date", item.dueDay?.let { writeDueDay(it, zone) } ?: ZERO_TIME)
         }
-        if (ItemField.LIST in dirtyFields) projectId?.let { server.put("project_id", it) }
+        if (ItemField.LIST in dirtyFields) {
+            val target = projectId ?: return null
+            if (target <= 0) return null
+            server.put("project_id", target)
+        }
         return server.toString()
     }
+
+    /** The fields `POST /api/v1/tasks/{id}` clears when they are missing. */
+    private val MERGE_REQUIRED_FIELDS = listOf("title", "description", "done", "due_date", "priority", "project_id")
 
     private fun jsonObjectOrNull(text: String): JSONObject? = try {
         JSONObject(text)

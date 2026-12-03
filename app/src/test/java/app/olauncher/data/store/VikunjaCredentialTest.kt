@@ -3,6 +3,7 @@ package app.olauncher.data.store
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -15,6 +16,28 @@ class VikunjaCredentialTest {
         assertTrue(printed, printed.contains("[redacted]"))
         assertTrue(printed, printed.contains("probe-thumbline"))
         assertFalse(printed, printed.contains(TEST_TOKEN))
+    }
+
+    @Test
+    fun `init rejects a token without the tk_ prefix and never leaks the token in the message`() {
+        for (bad in listOf("plain_token", "ak_test_token", "tkx_test", "TK_test", "")) {
+            val thrown = assertThrows(IllegalArgumentException::class.java) {
+                VikunjaCredential(bad, "probe-thumbline", tokenId = 2)
+            }
+            if (bad.isNotBlank()) {
+                assertFalse("'$bad' must not ride in the message: ${thrown.message}", thrown.message!!.contains(bad))
+            }
+        }
+    }
+
+    @Test
+    fun `init rejects a blank username and a non-positive token id`() {
+        assertThrows(IllegalArgumentException::class.java) { VikunjaCredential(TEST_TOKEN, " ", tokenId = 2) }
+        assertThrows(IllegalArgumentException::class.java) { VikunjaCredential(TEST_TOKEN, "", tokenId = 2) }
+        assertThrows(IllegalArgumentException::class.java) { VikunjaCredential(TEST_TOKEN, "probe", tokenId = 0) }
+        assertThrows(IllegalArgumentException::class.java) { VikunjaCredential(TEST_TOKEN, "probe", tokenId = -1) }
+        // And a valid credential still constructs.
+        assertEquals(2L, VikunjaCredential(TEST_TOKEN, "probe-thumbline", tokenId = 2).tokenId)
     }
 
     @Test
