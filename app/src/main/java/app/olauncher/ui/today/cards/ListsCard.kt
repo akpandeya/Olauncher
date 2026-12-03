@@ -1,11 +1,13 @@
 package app.olauncher.ui.today.cards
 
 import android.content.Context
+import android.os.SystemClock
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.core.os.bundleOf
 import androidx.core.view.ViewCompat
+import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
@@ -13,12 +15,15 @@ import app.olauncher.R
 import app.olauncher.data.Prefs
 import app.olauncher.databinding.CardListsBinding
 import app.olauncher.databinding.ItemTodayListRowBinding
+import app.olauncher.helper.AppScope
 import app.olauncher.helper.Haptics
+import app.olauncher.helper.UndoMessage
 import app.olauncher.lists.HomeListsLine
 import app.olauncher.lists.Lists
 import app.olauncher.lists.ListsState
 import app.olauncher.lists.ListsStore
 import app.olauncher.lists.TodoList
+import app.olauncher.lists.applyListsUpdate
 import app.olauncher.ui.lists.ListsFragment
 import app.olauncher.ui.today.TodayCard
 import java.time.LocalDate
@@ -27,13 +32,16 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val TAG = "ListsCard"
+
 /**
  * Pure row selection for the Today Lists card: at most [MAX_ROWS] rows, one per
  * list, filled in this order: the Inbox with open items (as a due row when any
  * are due), other lists with items due (today or overdue), one part-way reusable checklist, then the list chosen for
  * the home Lists line (Shopping by default). Dates are compared against the
  * [LocalDate] passed in, never against the clock. The home screen's one line
- * uses [HomeListsLine] instead.
+ * uses [HomeListsLine] instead. Only the Inbox row names an item that can be
+ * ticked.
  */
 object ListsCardLines {
 
@@ -44,7 +52,21 @@ object ListsCardLines {
         abstract val listId: String
         abstract val title: String
 
-        /** A list with its open item count: the Inbox or the chosen list. */
+        /**
+         * The Inbox with the item its box ticks: the oldest due one, else the
+         * first open one in list order. [dueCount] is zero when nothing is due.
+         */
+        data class Inbox(
+            override val listId: String,
+            override val title: String,
+            val itemId: String,
+            val itemTitle: String,
+            val openCount: Int,
+            val dueCount: Int,
+            val overdue: Boolean,
+        ) : Row()
+
+        /** The chosen list with its open item count. */
         data class Open(
             override val listId: String,
             override val title: String,
@@ -55,6 +77,7 @@ object ListsCardLines {
         data class Due(
             override val listId: String,
             override val title: String,
+            val itemId: String,
             val itemTitle: String,
             val dueCount: Int,
             val overdue: Boolean,
@@ -76,15 +99,28 @@ object ListsCardLines {
             if (rows.size < MAX_ROWS && row.listId !in rows) rows[row.listId] = row
         }
         val due = dueRows(state, today.toEpochDay())
-        Lists.inbox(state)?.let { inbox ->
-            val row = due.firstOrNull { it.listId == inbox.id } ?: openRow(state, inbox.id, inbox.title)
-            row?.let(::add)
-        }
+        inboxRow(state, due)?.let(::add)
         due.forEach(::add)
         partWayChecklists(state).firstOrNull { it.listId !in rows }?.let(::add)
         val chosen = HomeListsLine.select(state, chosenListId, fallbackTitle = "")
         chosen.listId?.let { id -> openRow(state, id, chosen.title)?.let(::add) }
         return rows.values.toList()
+    }
+
+    private fun inboxRow(state: ListsState, due: List<Row.Due>): Row.Inbox? {
+        val inbox = Lists.inbox(state) ?: return null
+        val open = Lists.visibleItems(state, inbox.id).filterNot { it.done }
+        val inboxDue = due.firstOrNull { it.listId == inbox.id }
+        val item = open.firstOrNull { it.id == inboxDue?.itemId } ?: open.firstOrNull() ?: return null
+        return Row.Inbox(
+            listId = inbox.id,
+            title = inbox.title,
+            itemId = item.id,
+            itemTitle = item.title,
+            openCount = open.size,
+            dueCount = inboxDue?.dueCount ?: 0,
+            overdue = inboxDue?.overdue == true,
+        )
     }
 
     private fun openRow(state: ListsState, listId: String, title: String): Row.Open? {
@@ -105,6 +141,7 @@ object ListsCardLines {
                 Row.Due(
                     listId = listId,
                     title = list.title,
+                    itemId = oldest.id,
                     itemTitle = oldest.title,
                     dueCount = items.size,
                     overdue = oldest.dueDay?.let { it < today } == true,
@@ -129,7 +166,30 @@ object ListsCardLines {
         state.lists.filterNot { it.deleted }.sortedBy { it.position }
 }
 
-/** A read-only glance at up to three lists; hidden when there is nothing to show. */
+/**
+ * Lets one tick through per [COOLDOWN_MS]: after a tick the next item's box
+ * appears in the same place, so the second tap of a double tap must not hit it.
+ */
+class ListsCardTickGate {
+    private var lastTick: Long? = null
+
+    /** [now] is a monotonic clock in milliseconds. */
+    fun tryTick(now: Long): Boolean {
+        val last = lastTick
+        if (last != null && now - last < COOLDOWN_MS) return false
+        lastTick = now
+        return true
+    }
+
+    companion object {
+        const val COOLDOWN_MS = 800L
+    }
+}
+
+/**
+ * A glance at up to three lists, hidden when there is nothing to show. Only the
+ * Inbox row can tick its item; every row opens its list.
+ */
 object ListsCard : TodayCard {
 
     const val KEY = "lists"
@@ -189,6 +249,7 @@ internal class ListsCardView(
     private val fragment: Fragment,
 ) {
     private var job: Job? = null
+    private val tickGate = ListsCardTickGate()
 
     fun render() {
         val context = binding.root.context ?: return
@@ -199,13 +260,14 @@ internal class ListsCardView(
         }
         job?.cancel()
         job = scope.launch {
+            val store = ListsCard.getStore(context)
             val rows = withContext(Dispatchers.IO) { ListsCard.rows(context) }
             binding.tvCardTitle.setText(R.string.lists_card_title)
-            renderRows(context, rows)
+            renderRows(context, store, rows)
         }
     }
 
-    private fun renderRows(context: Context, rows: List<ListsCardLines.Row>) {
+    private fun renderRows(context: Context, store: ListsStore, rows: List<ListsCardLines.Row>) {
         binding.itemsPanel.removeAllViews()
         val inflater = LayoutInflater.from(context)
         for (row in rows) {
@@ -213,18 +275,31 @@ internal class ListsCardView(
             val name: String
             val meta: String
             when (row) {
+                is ListsCardLines.Row.Inbox -> {
+                    name = context.getString(R.string.lists_card_due_name, row.title, row.itemTitle)
+                    meta = if (row.dueCount > 0) {
+                        dueMeta(context, row.dueCount, row.overdue)
+                    } else {
+                        context.resources.getQuantityString(R.plurals.lists_open_count, row.openCount, row.openCount)
+                    }
+                    view.cbDone.isVisible = true
+                    view.cbDone.contentDescription = context.getString(R.string.lists_item_check_cd, row.itemTitle)
+                    view.cbDone.setOnClickListener {
+                        if (tickGate.tryTick(SystemClock.elapsedRealtime())) {
+                            Haptics.tick(it)
+                            markDone(context, store, row.itemId)
+                        } else {
+                            view.cbDone.isChecked = false
+                        }
+                    }
+                }
                 is ListsCardLines.Row.Open -> {
                     name = row.title
                     meta = context.resources.getQuantityString(R.plurals.lists_open_count, row.openCount, row.openCount)
                 }
                 is ListsCardLines.Row.Due -> {
                     name = context.getString(R.string.lists_card_due_name, row.title, row.itemTitle)
-                    meta = when {
-                        row.dueCount > 1 ->
-                            context.resources.getQuantityString(R.plurals.lists_card_due_count, row.dueCount, row.dueCount)
-                        row.overdue -> context.getString(R.string.lists_card_overdue)
-                        else -> context.getString(R.string.lists_due_today)
-                    }
+                    meta = dueMeta(context, row.dueCount, row.overdue)
                 }
                 is ListsCardLines.Row.Checklist -> {
                     name = row.title
@@ -239,6 +314,42 @@ internal class ListsCardView(
                 ListsCard.openLists(fragment, row.listId)
             }
             binding.itemsPanel.addView(view.root)
+        }
+    }
+
+    private fun dueMeta(context: Context, dueCount: Int, overdue: Boolean): String = when {
+        dueCount > 1 -> context.resources.getQuantityString(R.plurals.lists_card_due_count, dueCount, dueCount)
+        overdue -> context.getString(R.string.lists_card_overdue)
+        else -> context.getString(R.string.lists_due_today)
+    }
+
+    /** Writes the tick through the store off the main thread, then offers the lists-screen Undo. */
+    private fun markDone(context: Context, store: ListsStore, itemId: String) {
+        val appContext = context.applicationContext
+        val scope = try {
+            fragment.viewLifecycleOwner.lifecycleScope
+        } catch (_: IllegalStateException) {
+            return
+        }
+        scope.launch {
+            val ticked = withContext(Dispatchers.IO) {
+                applyListsUpdate(store, appContext, TAG) { s ->
+                    Lists.markDoneOnce(s, itemId, System.currentTimeMillis())
+                }
+            }
+            // Redraws after a failed write too, which unticks the box.
+            render()
+            if (!ticked) return@launch
+            UndoMessage.show(fragment.activity, context.getString(R.string.lists_undo_item_done)) {
+                AppScope.scope.launch {
+                    applyListsUpdate(store, appContext, TAG) { s ->
+                        Lists.undoDoneOnce(s, itemId, System.currentTimeMillis())
+                    }
+                    withContext(Dispatchers.Main) {
+                        if (binding.root.isAttachedToWindow) render()
+                    }
+                }
+            }
         }
     }
 }

@@ -807,6 +807,7 @@
     <string name="lists_item_no_date" tools:ignore="MissingTranslation">No date</string>
     <string name="lists_item_list" tools:ignore="MissingTranslation">List</string>
     <string name="lists_item_delete" tools:ignore="MissingTranslation">Delete</string>
+    <string name="lists_undo_item_done" tools:ignore="MissingTranslation">Item done</string>
     <string name="lists_item_check_cd" tools:ignore="MissingTranslation">Done: %1$s</string>
     <string name="lists_item_mark_done" tools:ignore="MissingTranslation">Mark done</string>
     <string name="lists_item_mark_open" tools:ignore="MissingTranslation">Mark not done</string>

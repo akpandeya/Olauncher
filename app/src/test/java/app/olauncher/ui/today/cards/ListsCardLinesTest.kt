@@ -1,11 +1,14 @@
 package app.olauncher.ui.today.cards
 
+import app.olauncher.lists.Lists
 import app.olauncher.lists.ListsState
 import app.olauncher.lists.TodoItem
 import app.olauncher.lists.TodoList
 import app.olauncher.ui.today.cards.ListsCardLines.Row
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ListsCardLinesTest {
@@ -91,7 +94,10 @@ class ListsCardLinesTest {
             listOf(item("i1", inbox, dueDay = day(-1)), item("s1", shopping, dueDay = day(0))),
         )
         assertEquals(listOf(inbox.id, shopping.id), rows.map { it.listId })
-        assertEquals(Row.Due(inbox.id, "Inbox", "title of i1", dueCount = 1, overdue = true), rows[0])
+        assertEquals(
+            Row.Inbox(inbox.id, "Inbox", "i1", "title of i1", openCount = 1, dueCount = 1, overdue = true),
+            rows[0],
+        )
     }
 
     @Test
@@ -106,7 +112,58 @@ class ListsCardLinesTest {
             ),
         )
         assertEquals(listOf(inbox.id, errands.id), rows.map { it.listId })
-        assertEquals(Row.Due(inbox.id, "Inbox", "title of i-late", dueCount = 2, overdue = true), rows[0])
+        assertEquals(
+            Row.Inbox(inbox.id, "Inbox", "i-late", "title of i-late", openCount = 4, dueCount = 2, overdue = true),
+            rows[0],
+        )
+    }
+
+    @Test
+    fun `an inbox with nothing due names its first open item`() {
+        val rows = select(
+            listOf(
+                item("i-newer", inbox, created = 30),
+                item("i-first", inbox, created = 20),
+                item("i-done", inbox, doneAt = 4L, created = 10),
+                item("i-gone", inbox, deleted = true, created = 5),
+                item("i-future", inbox, dueDay = day(2), created = 40),
+            ),
+        )
+        assertEquals(
+            listOf(Row.Inbox(inbox.id, "Inbox", "i-first", "title of i-first", openCount = 3, dueCount = 0, overdue = false)),
+            rows,
+        )
+    }
+
+    @Test
+    fun `ticking the inbox item moves on to the next one and then frees the row`() {
+        val before = ListsState(
+            lists = all,
+            items = listOf(
+                item("i-later", inbox, dueDay = day(0), created = 1),
+                item("i-sooner", inbox, dueDay = day(-2), created = 2),
+                item("s1", shopping),
+            ),
+        )
+        fun inboxItem(state: ListsState) =
+            (ListsCardLines.select(state, today, "").first() as? Row.Inbox)?.itemId
+
+        assertEquals("i-sooner", inboxItem(before))
+        val once = Lists.markDoneOnce(before, "i-sooner", 50L)
+        assertEquals("i-later", inboxItem(once))
+        val twice = Lists.markDoneOnce(once, "i-later", 60L)
+        assertEquals(listOf(shopping.id), ListsCardLines.select(twice, today, "").map { it.listId })
+        assertEquals("i-later", inboxItem(Lists.undoDoneOnce(twice, "i-later", 70L)))
+    }
+
+    @Test
+    fun `a second tick inside the cooldown is refused`() {
+        val gate = ListsCardTickGate()
+        val cooldown = ListsCardTickGate.COOLDOWN_MS
+        assertTrue(gate.tryTick(37L))
+        assertFalse(gate.tryTick(37L + cooldown - 1))
+        assertTrue(gate.tryTick(37L + cooldown))
+        assertFalse(gate.tryTick(38L + cooldown))
     }
 
     @Test
@@ -120,8 +177,8 @@ class ListsCardLinesTest {
         )
         assertEquals(
             listOf(
-                Row.Due(errands.id, "Errands", "title of e-oldest", dueCount = 2, overdue = true),
-                Row.Due(garden.id, "Garden", "title of g-today", dueCount = 1, overdue = false),
+                Row.Due(errands.id, "Errands", "e-oldest", "title of e-oldest", dueCount = 2, overdue = true),
+                Row.Due(garden.id, "Garden", "g-today", "title of g-today", dueCount = 1, overdue = false),
             ),
             rows,
         )
