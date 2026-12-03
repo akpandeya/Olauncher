@@ -16,7 +16,7 @@ import java.io.File
  * as empty, and a corrupt-but-present file is copied to
  * `lists.json.corrupt-<millis>` before the first write replaces it.
  */
-class ListsStore(private val file: File) {
+class ListsStore(private val file: File) : ListsSyncStore {
 
     constructor(context: Context) : this(File(context.filesDir, "lists.json"))
 
@@ -25,7 +25,7 @@ class ListsStore(private val file: File) {
      * (the file exists but cannot be read) also reads as empty so UI callers
      * stay safe — it never leads to a write.
      */
-    fun read(): ListsState = synchronized(LOCK) {
+    override fun read(): ListsState = synchronized(LOCK) {
         try {
             readLocked()
         } catch (_: Exception) {
@@ -43,7 +43,7 @@ class ListsStore(private val file: File) {
      * or wiped content), it is copied to `lists.json.corrupt-<millis>` before
      * the first write, so the old bytes are never lost.
      */
-    fun update(transform: (ListsState) -> ListsState): ListsState = synchronized(LOCK) {
+    override fun update(transform: (ListsState) -> ListsState): ListsState = synchronized(LOCK) {
         val current = readLocked()
         val updated = transform(current)
         if (updated != current) {

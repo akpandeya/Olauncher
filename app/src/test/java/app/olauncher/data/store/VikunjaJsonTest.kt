@@ -39,6 +39,20 @@ class VikunjaJsonTest {
     }
 
     @Test
+    fun `parseProjects skips Favorites and saved filters instead of failing`() {
+        val body = """
+            [
+              {"id": -1, "title": "Favorites", "hex_color": "", "owner": {"name": "probe-user"}, "position": 0, "is_archived": false},
+              {"id": 0, "title": "Saved filter", "hex_color": "", "owner": {"name": "probe-user"}, "position": 1, "is_archived": false},
+              {"id": 7, "title": "Errands", "hex_color": "", "owner": {"name": "probe-user"}, "position": 2, "is_archived": false}
+            ]
+        """.trimIndent()
+        val projects = VikunjaJson.parseProjects(body)!!
+        assertEquals(listOf(7L), projects.map { it.id })
+        assertEquals("Errands", projects.single().title)
+    }
+
+    @Test
     fun `parseProjects rejects bodies that are not a project array`() {
         assertNull(VikunjaJson.parseProjects(""))
         assertNull(VikunjaJson.parseProjects("Service Unavailable"))

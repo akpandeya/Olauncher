@@ -50,8 +50,10 @@ enum class ItemField {
  * is a local epoch day. [dirtyFields] lists what changed since the last sync
  * ([ItemField.ALL] while never synced); [createAttempted] says a server create
  * was already tried (so a local delete must become a tombstone, not a silent
- * drop). [serverUpdated] is the server's opaque updated marker for conflict
- * checks.
+ * drop). [createAttemptedTitle] is the title that create actually sent, so an
+ * adoption check can recognize the server row even after a local rename.
+ * [createAttemptedAt] is when it was sent, which bounds what a delete may match.
+ * [serverUpdated] is the server's opaque updated marker for conflict checks.
  */
 data class TodoItem(
     val id: String,
@@ -67,6 +69,8 @@ data class TodoItem(
     val dirtyFields: Set<ItemField> = ItemField.ALL,
     val deleted: Boolean = false,
     val createAttempted: Boolean = false,
+    val createAttemptedTitle: String = "",
+    val createAttemptedAt: Long = 0L,
     val serverUpdated: String = "",
 )
 
@@ -120,6 +124,8 @@ object ListsCodec {
                     .put("updated", i.updated)
                     .put("deleted", i.deleted)
                     .put("createAttempted", i.createAttempted)
+                    .put("createAttemptedTitle", i.createAttemptedTitle)
+                    .put("createAttemptedAt", i.createAttemptedAt)
                     .put("serverUpdated", i.serverUpdated)
                     .apply {
                         i.serverId?.let { put("serverId", it) }
@@ -193,6 +199,8 @@ object ListsCodec {
                                 dirtyFields = decodeFields(o.optJSONArray("dirtyFields")),
                                 deleted = o.optBoolean("deleted", false),
                                 createAttempted = o.optBoolean("createAttempted", false),
+                                createAttemptedTitle = o.optString("createAttemptedTitle", ""),
+                                createAttemptedAt = o.optLong("createAttemptedAt", 0L),
                                 serverUpdated = o.optString("serverUpdated", ""),
                             )
                         )
@@ -429,10 +437,26 @@ object Lists {
      * not resurrect a stale server id. Dirty fields follow the usual rule —
      * [ItemField.ALL] for a never-synced item, otherwise the current dirty
      * set plus every field that differs between snapshot and current.
+     *
+     * A row the current state no longer has (a sync removed it, or the server
+     * deleted it) is re-added as a NEW item: no server id, no create attempt,
+     * fully dirty — the snapshot's identity is worthless by now, and the
+     * create path will give the item a fresh one.
      */
     fun restoreItem(state: ListsState, item: TodoItem, now: Long): ListsState {
         val index = state.items.indexOfFirst { it.id == item.id }
-        if (index < 0) return state.copy(items = state.items + item)
+        if (index < 0) {
+            return state.copy(
+                items = state.items + item.copy(
+                    serverId = null,
+                    createAttempted = false,
+                    serverUpdated = "",
+                    dirtyFields = ItemField.ALL,
+                    deleted = false,
+                    updated = now,
+                )
+            )
+        }
         val current = state.items[index]
         val diffFields = buildSet {
             if (item.title != current.title) add(ItemField.TITLE)
@@ -538,14 +562,16 @@ object Lists {
      * touching anything else. A list that still exists keeps the server
      * identity it has now ([TodoList.serverId]) and is marked dirty when its
      * restored content differs from the current one; a list the current state
-     * no longer has is re-added from [list]. Every item goes through
+     * no longer has (a sync removed it, or the server deleted it) is re-added
+     * as a NEW local list: no stale server id, not deleted, dirty — the create
+     * path gives it a fresh identity. Every item goes through
      * [restoreItem], so items are re-added or un-tombstoned and synced items
      * keep their current server identity instead of a stale one from [items].
      */
     fun restoreList(state: ListsState, list: TodoList, items: List<TodoItem>, now: Long): ListsState {
         val index = state.lists.indexOfFirst { it.id == list.id }
         var updated = if (index < 0) {
-            state.copy(lists = state.lists + list)
+            state.copy(lists = state.lists + list.copy(serverId = null, deleted = false, dirty = true))
         } else {
             val current = state.lists[index]
             val restored = list.copy(

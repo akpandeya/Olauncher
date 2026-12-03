@@ -759,6 +759,28 @@
     <string name="lists_sync_error" tools:ignore="MissingTranslation">Couldn\'t sync · tap to retry</string>
     <string name="lists_sync_now" tools:ignore="MissingTranslation">Sync now</string>
     <string name="lists_sync_settings" tools:ignore="MissingTranslation">Sync settings</string>
+    <string name="lists_connect_to_sync" tools:ignore="MissingTranslation">Connect to sync</string>
+    <string name="lists_sign_out" tools:ignore="MissingTranslation">Sign out</string>
+    <string name="lists_connected_as" tools:ignore="MissingTranslation">Connected as %1$s · %2$s</string>
+    <string name="lists_connect_title" tools:ignore="MissingTranslation">Connect to sync</string>
+    <string name="lists_connect_hint" tools:ignore="MissingTranslation">Sign in to your Vikunja server to keep these lists in sync. The account stays on this phone.</string>
+    <string name="lists_connect_server_hint" tools:ignore="MissingTranslation">todo.example.com</string>
+    <string name="lists_connect_username_hint" tools:ignore="MissingTranslation">Username</string>
+    <string name="lists_connect_password_hint" tools:ignore="MissingTranslation">Password</string>
+    <string name="lists_connect_totp_hint" tools:ignore="MissingTranslation">Two-factor code</string>
+    <string name="lists_connect_connect" tools:ignore="MissingTranslation">Connect</string>
+    <string name="lists_connect_connecting" tools:ignore="MissingTranslation">Connecting…</string>
+    <string name="lists_connect_address_invalid" tools:ignore="MissingTranslation">Enter the server address, e.g. todo.example.com</string>
+    <string name="lists_connect_credentials_required" tools:ignore="MissingTranslation">Enter your username and password</string>
+    <string name="lists_connect_totp_required" tools:ignore="MissingTranslation">Enter the two-factor code</string>
+    <string name="lists_connect_wrong_credentials" tools:ignore="MissingTranslation">Wrong username or password</string>
+    <string name="lists_connect_totp" tools:ignore="MissingTranslation">Two-factor code required or wrong</string>
+    <string name="lists_connect_rate_limited" tools:ignore="MissingTranslation">Too many attempts. Try again later</string>
+    <string name="lists_connect_server_error" tools:ignore="MissingTranslation">Server error</string>
+    <string name="lists_connect_network_error" tools:ignore="MissingTranslation">No network connection</string>
+    <string name="lists_connect_no_permissions" tools:ignore="MissingTranslation">This server does not offer the permissions the sync needs</string>
+    <string name="lists_signed_in_toast" tools:ignore="MissingTranslation">Signed in as %1$s</string>
+    <string name="lists_signed_out_toast" tools:ignore="MissingTranslation">Signed out. Lists stay on this phone.</string>
     <string name="lists_add_item_hint" tools:ignore="MissingTranslation">Add an item</string>
     <string name="lists_add_item" tools:ignore="MissingTranslation">Add item</string>
     <string name="lists_done_header" tools:ignore="MissingTranslation">Done (%1$d)</string>
