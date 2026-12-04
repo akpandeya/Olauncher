@@ -840,9 +840,13 @@
     <string name="home_lists_no_lists" tools:ignore="MissingTranslation">No lists to choose from yet</string>
     <string name="today_lists_choice" tools:ignore="MissingTranslation">Lists on Today</string>
     <string name="today_lists_choice_value" tools:ignore="MissingTranslation">%1$s · %2$d</string>
-    <string name="today_lists_slot" tools:ignore="MissingTranslation">List %1$d on Today</string>
-    <string name="today_lists_none" tools:ignore="MissingTranslation">None</string>
-    <string name="today_lists_items_for" tools:ignore="MissingTranslation">Items from %1$s</string>
+    <string name="today_lists_add" tools:ignore="MissingTranslation">Add list</string>
+    <string name="today_lists_change" tools:ignore="MissingTranslation">Change list</string>
+    <string name="today_lists_remove" tools:ignore="MissingTranslation">Remove from Today</string>
+    <plurals name="today_lists_items" tools:ignore="MissingTranslation">
+        <item quantity="one">%d item</item>
+        <item quantity="other">%d items</item>
+    </plurals>
     <string name="home_notes" tools:ignore="MissingTranslation">Lists line on home</string>
     <string name="event_no_calendar_app" tools:ignore="MissingTranslation">No calendar app to add the event</string>
     <string name="command_help_timer" tools:ignore="MissingTranslation">Timer: :t 10 tea</string>
