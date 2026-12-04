@@ -15,6 +15,42 @@ data class TodayListsChoice(val entries: List<Entry> = emptyList()) {
     /** One chosen list. [count] is how many of its open items the card shows. */
     data class Entry(val listId: String, val count: Int)
 
+    /** Append [listId] with the default count, unless it is blank, chosen or full. */
+    fun add(listId: String): TodayListsChoice = of(
+        if (listId.isBlank() || entries.size >= MAX_LISTS || entries.any { it.listId == listId }) {
+            entries
+        } else {
+            entries + Entry(listId, DEFAULT_COUNT)
+        }
+    )
+
+    /**
+     * Drop [listId], but never leave an empty choice: empty means "default to
+     * Shopping" and must only be produced by not choosing anything at all.
+     */
+    fun remove(listId: String): TodayListsChoice {
+        val kept = if (listId.isBlank()) entries else entries.filterNot { it.listId == listId }
+        return of(if (kept.isEmpty()) entries else kept)
+    }
+
+    /** Swap [oldId] for [newId] in place, keeping its count. */
+    fun replace(oldId: String, newId: String): TodayListsChoice = of(
+        when {
+            newId.isBlank() || entries.any { it.listId == newId } -> entries
+            entries.none { it.listId == oldId } -> entries
+            else -> entries.map {
+                if (it.listId == oldId) Entry(newId, it.count) else it
+            }
+        }
+    )
+
+    /** Change one list's count, clamped to the supported range. */
+    fun setCount(listId: String, count: Int): TodayListsChoice = of(
+        entries.map {
+            if (it.listId == listId) Entry(it.listId, count) else it
+        }
+    )
+
     companion object {
         const val MAX_LISTS = 3
         const val MIN_COUNT = 1

@@ -416,9 +416,8 @@ internal fun SettingsFragment.populateTodayListsChoice() {
 }
 
 /**
- * Picks up to three lists one slot at a time, then the item count for each.
- * Slot order is the order the card uses; later slots offer "None" to stop,
- * so the first list always stays chosen and a fourth is never offered.
+ * Editor for the lists on Today. The effective choice is shown, including the
+ * Shopping fallback, but looking at it never writes that fallback to prefs.
  */
 internal fun SettingsFragment.showTodayListsChoiceDialog() {
     // A double tap must not start a second read or leave a second dialog behind.
@@ -433,82 +432,99 @@ internal fun SettingsFragment.showTodayListsChoiceDialog() {
             return@launch
         }
         val effective = ListsCardLines.effectiveLists(state, TodayListsChoice.decode(prefs.todayListsChoice))
-        askTodayListsSlot(choices, effective, 0, ArrayList(), LinkedHashMap())
+        showTodayListsEditor(
+            TodayListsChoice.of(effective.map { TodayListsChoice.entry(it.listId, it.count) }),
+            choices,
+        )
     }
 }
 
-private fun SettingsFragment.askTodayListsSlot(
+/** createChoiceDialog calls onPick before it dismisses itself, so replace it here. */
+private fun SettingsFragment.showTodayListsDialog(next: OlDialog) {
+    dialog?.dismiss()
+    dialog = next
+    next.showRespectingStatusBar()
+}
+
+/** No entry guard here: a dialog callback is still showing the dialog it replaces. */
+private fun SettingsFragment.showTodayListsEditor(
+    choice: TodayListsChoice,
     choices: List<HomeListsLine.Choice>,
-    effective: List<ListsCardLines.ChosenList>,
-    index: Int,
-    chosen: MutableList<HomeListsLine.Choice>,
-    counts: MutableMap<String, Int>,
 ) {
     if (_binding == null) return
-    if (index >= TodayListsChoice.MAX_LISTS) {
-        saveTodayListsChoice(chosen, counts)
-        return
+    val labels = choices.associate { it.listId to it.label }
+    val unchosen = choices.filterNot { list -> choice.entries.any { it.listId == list.listId } }
+
+    fun save(next: TodayListsChoice) {
+        if (_binding == null) return
+        prefs.todayListsChoice = TodayListsChoice.encode(next)
+        populateTodayListsChoice()
+        showTodayListsEditor(next, choices)
     }
-    val available = choices.filterNot { list -> chosen.any { it.listId == list.listId } }
-    val current = effective.getOrNull(index)
-    val optional = index > 0
-    val labels = if (optional) {
-        listOf(getString(R.string.today_lists_none)) + available.map { it.label }
-    } else {
-        available.map { it.label }
-    }
-    val currentIndex = available.indexOfFirst { it.listId == current?.listId }
-    val checkedIndex = when {
-        currentIndex < 0 -> -1
-        optional -> currentIndex + 1
-        else -> currentIndex
-    }
-    val alert = requireContext().createChoiceDialog(
-        titleText = getString(R.string.today_lists_slot, index + 1),
-        items = labels,
-        checkedIndex = checkedIndex,
-    ) { picked ->
-        if (_binding == null) return@createChoiceDialog
-        if (optional && picked == 0) {
-            saveTodayListsChoice(chosen, counts)
-            return@createChoiceDialog
+
+    fun showPicker(@StringRes title: Int, onPick: (String) -> Unit) {
+        if (_binding == null) return
+        val picker = requireContext().createChoiceDialog(
+            title = title,
+            items = unchosen.map { it.label },
+        ) { index ->
+            if (_binding == null) return@createChoiceDialog
+            onPick(unchosen[index].listId)
         }
-        val list = available[picked - if (optional) 1 else 0]
-        chosen.add(list)
-        val defaultCount = effective.firstOrNull { it.listId == list.listId }?.count
-            ?: TodayListsChoice.DEFAULT_COUNT
-        val countAlert = requireContext().createChoiceDialog(
-            titleText = getString(R.string.today_lists_items_for, list.label),
-            items = (TodayListsChoice.MIN_COUNT..TodayListsChoice.MAX_COUNT).map { it.toString() },
-            checkedIndex = (defaultCount - TodayListsChoice.MIN_COUNT).coerceIn(
+        showTodayListsDialog(picker)
+    }
+
+    fun showList(entry: TodayListsChoice.Entry) {
+        if (_binding == null) return
+        val counts = (TodayListsChoice.MIN_COUNT..TodayListsChoice.MAX_COUNT).map { count ->
+            resources.getQuantityString(R.plurals.today_lists_items, count, count)
+        }
+        val canChange = unchosen.isNotEmpty()
+        val canRemove = choice.entries.size > 1
+        val rows = ArrayList<CharSequence>(counts.size + 2)
+        rows.addAll(counts)
+        if (canChange) rows.add(getString(R.string.today_lists_change))
+        if (canRemove) rows.add(getString(R.string.today_lists_remove))
+        val detail = requireContext().createChoiceDialog(
+            titleText = labels[entry.listId] ?: entry.listId,
+            items = rows,
+            checkedIndex = (entry.count - TodayListsChoice.MIN_COUNT).coerceIn(
                 0,
                 TodayListsChoice.MAX_COUNT - TodayListsChoice.MIN_COUNT,
             ),
-        ) { countIndex ->
+        ) { picked ->
             if (_binding == null) return@createChoiceDialog
-            counts[list.listId] = countIndex + TodayListsChoice.MIN_COUNT
-            askTodayListsSlot(choices, effective, index + 1, chosen, counts)
+            when {
+                picked < counts.size -> save(choice.setCount(entry.listId, picked + TodayListsChoice.MIN_COUNT))
+                canChange && picked == counts.size -> showPicker(R.string.today_lists_change) { newId ->
+                    save(choice.replace(entry.listId, newId))
+                }
+                canRemove -> save(choice.remove(entry.listId))
+            }
         }
-        dialog?.dismiss()
-        dialog = countAlert
-        countAlert.showRespectingStatusBar()
+        showTodayListsDialog(detail)
     }
-    dialog?.dismiss()
-    dialog = alert
-    alert.showRespectingStatusBar()
-}
 
-private fun SettingsFragment.saveTodayListsChoice(
-    chosen: List<HomeListsLine.Choice>,
-    counts: Map<String, Int>,
-) {
-    if (_binding == null) return
-    prefs.todayListsChoice = TodayListsChoice.encode(
-        TodayListsChoice.of(chosen.map {
-            TodayListsChoice.entry(it.listId, counts[it.listId] ?: TodayListsChoice.DEFAULT_COUNT)
-        })
-    )
-    populateTodayListsChoice()
+    val rows = ArrayList<CharSequence>()
+    choice.entries.forEach { entry ->
+        val count = resources.getQuantityString(R.plurals.today_lists_items, entry.count, entry.count)
+        rows.add(getString(R.string.lists_card_heading, labels[entry.listId] ?: entry.listId, count))
+    }
+    if (choice.entries.size < TodayListsChoice.MAX_LISTS && unchosen.isNotEmpty()) {
+        rows.add(getString(R.string.today_lists_add))
+    }
+    val editor = requireContext().createChoiceDialog(
+        title = R.string.today_lists_choice,
+        items = rows,
+    ) { picked ->
+        if (_binding == null) return@createChoiceDialog
+        if (picked < choice.entries.size) {
+            showList(choice.entries[picked])
+        } else {
+            showPicker(R.string.today_lists_add) { listId -> save(choice.add(listId)) }
+        }
+    }
+    showTodayListsDialog(editor)
 }
 
 internal fun SettingsFragment.populateHomeNextEvent() {
