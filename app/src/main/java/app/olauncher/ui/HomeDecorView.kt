@@ -10,6 +10,7 @@ import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.drawable.VectorDrawable
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.View
@@ -17,6 +18,7 @@ import androidx.core.graphics.withScale
 import androidx.core.graphics.withTranslation
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
+import app.olauncher.R
 import app.olauncher.data.ThemePack
 import app.olauncher.data.ThemePackCodec
 import app.olauncher.helper.ThemePackDecor
@@ -110,6 +112,48 @@ private class Ember(
     @JvmField val ttlMs: Long,
     @JvmField val color: Int,
     @JvmField val phase: Float,
+)
+
+/**
+ * One Christmas sleigh flyover: the anchor travels from off one edge to off the other over
+ * [durationMs], bobbing and tilting on the animation clock. [prevX] is last frame's anchor,
+ * used to detect the crossing of the tree and the clock exactly once per pass.
+ */
+private class SleighLaunch(
+    @JvmField val dir: Int,
+    @JvmField val baseY: Float,
+    @JvmField val startMs: Long,
+    @JvmField val durationMs: Long,
+    @JvmField var prevX: Float,
+    @JvmField var touchedTree: Boolean = false,
+    @JvmField var touchedClock: Boolean = false,
+)
+
+/** One sparkle in the sleigh's trail; its position is derived from birth time and velocity. */
+private class TrailSpark(
+    @JvmField val x0: Float,
+    @JvmField val y0: Float,
+    @JvmField val vx: Float,
+    @JvmField val vy: Float,
+    @JvmField val birthMs: Long,
+    @JvmField val ttlMs: Long,
+    @JvmField val radius: Float,
+    @JvmField val color: Int,
+)
+
+/** One confetti piece from a gift pop, advanced by [ThemePackDecor.confettiStep]. */
+private class Confetti(
+    @JvmField var x: Float,
+    @JvmField var y: Float,
+    @JvmField var vx: Float,
+    @JvmField var vy: Float,
+    @JvmField val birthMs: Long,
+    @JvmField val ttlMs: Long,
+    @JvmField val color: Int,
+    @JvmField val halfW: Float,
+    @JvmField val halfH: Float,
+    @JvmField var rotationDeg: Float,
+    @JvmField val spinDegS: Float,
 )
 
 /**
@@ -258,6 +302,19 @@ class HomeDecorView @JvmOverloads constructor(
     private val bulbXs = floatArrayOf(42f, 85f, 127f, 212f, 255f, 297f)
     private val bulbYs = floatArrayOf(13f, 17.5f, 16.5f, 16.5f, 17.5f, 13f)
 
+    // Christmas animation state: the sleigh flyover, its sparkle trail, gift-pop confetti,
+    // and the snow gust a passing sleigh leaves behind. Like the Diwali sky, all of it is
+    // advanced only inside the frame loop and cleared on reconfigure or loop restart.
+    private var sleighArt: VectorDrawable? = null
+    private var sleighLaunch: SleighLaunch? = null
+    private var lastSleighLaunchMs = 0L
+    private val trailSparks = ArrayList<TrailSpark>()
+    private val confetti = ArrayList<Confetti>()
+    private var giftPopStartMs = -1L
+    private var starFlashStartMs = -1L
+    private var snowWindDpS = 0f
+    private var lastChristmasAnimMs = 0L
+
     private val frameRunnable = object : Runnable {
         override fun run() {
             if (!animating || !isVisible) return
@@ -288,6 +345,13 @@ class HomeDecorView @JvmOverloads constructor(
         animateRequested = animate
         // The pack changed: the sky starts empty (stale launch times would misfire).
         clearRockets()
+        clearChristmas()
+        // The sleigh art is bundled only for its family; other packs never load it.
+        sleighArt = if (nextFamily == ThemePackDecor.FAMILY_CHRISTMAS) {
+            context.getDrawable(R.drawable.christmas_sleigh) as? VectorDrawable
+        } else {
+            null
+        }
         lightPack = pack.mode == ThemePackCodec.MODE_LIGHT
         accent = ThemePackCodec.parseHex(pack.accent)
         accentSecondary = ThemePackCodec.parseHex(pack.accentSecondary)
@@ -314,8 +378,9 @@ class HomeDecorView @JvmOverloads constructor(
     }
 
     /**
-     * Hands the home clock view to the dressing so detonation shockwaves can wobble it. The
-     * wobble spring is integrated by this view's own frame loop (not a fragment animator), so
+     * Hands the home clock view to the dressing so effects can wobble it (Diwali detonation
+     * shockwaves, Christmas sleigh gusts). The wobble spring is integrated by this view's own
+     * frame loop (not a fragment animator), so
      * it starts and stops with the dressing: a loop restart or reconfigure resets the spring
      * and — if a kick ever rotated the clock — writes the rotation back to 0. Pass null on
      * view teardown to detach (and reset) it. Without an attached clock the spring state is
@@ -354,8 +419,9 @@ class HomeDecorView @JvmOverloads constructor(
         if (animating == shouldRun) return
         animating = shouldRun
         removeCallbacks(frameRunnable)
-        // Rocket times are offsets from animStartMs, so a loop restart empties the sky.
+        // Effect times are offsets from animStartMs, so a loop restart empties the scene.
         clearRockets()
+        clearChristmas()
         if (shouldRun) {
             animStartMs = SystemClock.uptimeMillis()
             postOnAnimationDelayed(frameRunnable, ThemePackDecor.FRAME_INTERVAL_MS)
@@ -390,12 +456,35 @@ class HomeDecorView @JvmOverloads constructor(
     }
 
     /**
-     * Fires a celebration salvo of 3-5 rockets (the double-tap fireworks). Ignored unless the
-     * Diwali dressing is animating: other packs, e-ink and animations-off see nothing.
+     * Clears the Christmas animation state (sleigh, trail, confetti, gift pop, star flash,
+     * snow gust). The clock spring is shared with Diwali and is reset by [clearRockets].
+     */
+    private fun clearChristmas() {
+        sleighLaunch = null
+        lastSleighLaunchMs = 0L
+        trailSparks.clear()
+        confetti.clear()
+        giftPopStartMs = -1L
+        starFlashStartMs = -1L
+        snowWindDpS = 0f
+        lastChristmasAnimMs = 0L
+    }
+
+    /**
+     * Fires the decorated family's celebration (the double-tap action): a 3-5 rocket salvo for
+     * Diwali, a sleigh flyover for Christmas. Ignored unless a decorated dressing is
+     * animating: other packs, e-ink and animations-off see nothing.
      */
     fun fireSalvo() {
-        if (!animating || family != ThemePackDecor.FAMILY_DIWALI) return
-        queueSalvo(ThemePackDecor.celebrationSalvoSize(), SystemClock.uptimeMillis() - animStartMs)
+        if (!animating) return
+        val nowMs = SystemClock.uptimeMillis() - animStartMs
+        when (family) {
+            ThemePackDecor.FAMILY_DIWALI -> queueSalvo(ThemePackDecor.celebrationSalvoSize(), nowMs)
+            ThemePackDecor.FAMILY_CHRISTMAS -> {
+                lastSleighLaunchMs = nowMs
+                launchSleigh(nowMs)
+            }
+        }
     }
 
     /** Queues [count] rockets staggered 180-430ms apart, starting at [nowMs] (mock: salvo). */
@@ -1291,6 +1380,9 @@ class HomeDecorView @JvmOverloads constructor(
     // ---- Christmas ----
 
     private fun drawChristmas(canvas: Canvas, viewW: Float, viewH: Float, t: Float) {
+        val animMs = if (animating) (t * 1000f).toLong() else 0L
+        if (animating) updateChristmas(animMs, viewW, viewH)
+
         // String lights across the top; the 340-wide mock wave stretches to the view width.
         strokePaint.color = inkMuted
         strokePaint.strokeWidth = 1.2f
@@ -1328,55 +1420,276 @@ class HomeDecorView @JvmOverloads constructor(
             canvas.drawCircle(53.5f, 13f, 5f, fillPaint)
         }
 
-        // Tree right side, static (mock: animation:none).
-        val treeW = 88f
+        // Tree right side: ornaments chase in sequence and the star flashes when the
+        // sleigh passes.
         canvas.withTranslation(
-            edgeX(anchoredRight = true, offset = 12f, elementW = treeW, viewW = viewW),
-            278f,
+            edgeX(anchoredRight = true, offset = CHRISTMAS_TREE_EDGE_DP, elementW = CHRISTMAS_TREE_W_DP, viewW = viewW),
+            CHRISTMAS_TREE_TOP_DP,
         ) {
-            canvas.withScale(treeW / 44f, treeW / 44f) {
+            canvas.withScale(CHRISTMAS_TREE_W_DP / 44f, CHRISTMAS_TREE_W_DP / 44f) {
                 fillPaint.color = TREE_GREEN
                 fillPaint.alpha = 255
                 canvas.drawPath(treeTrianglesPath, fillPaint)
                 fillPaint.color = TRUNK_BROWN
                 canvas.drawRoundRect(treeTrunk, 1.5f, 1.5f, fillPaint)
-                drawOrnament(canvas, 17f, 20f, accent)
-                drawOrnament(canvas, 27f, 27f, accentSecondary)
-                drawOrnament(canvas, 14f, 34f, accentSecondary)
-                drawOrnament(canvas, 30f, 38f, accent)
-                drawOrnament(canvas, 22f, 43f, accent)
-                fillPaint.color = accentSecondary
-                canvas.drawPath(treeStarPath, fillPaint)
+                drawOrnament(canvas, 17f, 20f, accent, 0, t)
+                drawOrnament(canvas, 27f, 27f, accentSecondary, 1, t)
+                drawOrnament(canvas, 14f, 34f, accentSecondary, 2, t)
+                drawOrnament(canvas, 30f, 38f, accent, 3, t)
+                drawOrnament(canvas, 22f, 43f, accent, 4, t)
+                drawTreeStar(canvas, animMs)
             }
         }
 
-        // Gifts bottom-right, static (mock: animation:none).
-        val giftsW = 56f
+        // Gifts bottom-right: the lids spring open when the sleigh passes the tree.
+        val giftAgeMs = if (animating && giftPopStartMs >= 0L) animMs - giftPopStartMs else -1L
+        val lidOpen = ThemePackDecor.giftLidOpenAmount(giftAgeMs)
         canvas.withTranslation(
-            edgeX(anchoredRight = true, offset = 12f, elementW = giftsW, viewW = viewW),
-            edgeY(anchoredBottom = true, offset = 20f, elementH = giftsW * 34f / 40f, viewH = viewH),
+            edgeX(anchoredRight = true, offset = CHRISTMAS_GIFTS_EDGE_DP, elementW = CHRISTMAS_GIFTS_W_DP, viewW = viewW),
+            edgeY(anchoredBottom = true, offset = CHRISTMAS_GIFTS_BOTTOM_DP, elementH = CHRISTMAS_GIFTS_W_DP * 34f / 40f, viewH = viewH),
         ) {
-            canvas.withScale(giftsW / 40f, giftsW / 40f) {
+            canvas.withScale(CHRISTMAS_GIFTS_W_DP / 40f, CHRISTMAS_GIFTS_W_DP / 40f) {
                 fillPaint.color = accent
                 fillPaint.alpha = 255
                 canvas.drawRoundRect(giftBoxTall, 2f, 2f, fillPaint)
+                fillPaint.color = accentSecondary
+                canvas.drawRect(giftRibbonTall, fillPaint)
+                canvas.save()
+                canvas.rotate(-ThemePackDecor.GIFT_LID_TILT_DEG * lidOpen, giftLidTall.left, giftLidTall.bottom)
+                canvas.translate(0f, -ThemePackDecor.GIFT_LID_LIFT_DP * lidOpen)
+                fillPaint.color = accent
                 canvas.drawRoundRect(giftLidTall, 2f, 2f, fillPaint)
                 strokePaint.color = Color.BLACK
                 strokePaint.strokeWidth = 1f
                 strokePaint.alpha = (0.18f * 255).toInt()
                 canvas.drawRoundRect(giftLidTall, 2f, 2f, strokePaint)
+                canvas.restore()
+
                 fillPaint.color = accentSecondary
-                canvas.drawRect(giftRibbonTall, fillPaint)
                 canvas.drawRoundRect(giftBoxSmall, 1.5f, 1.5f, fillPaint)
+                canvas.save()
+                canvas.rotate(ThemePackDecor.GIFT_LID_TILT_DEG * 0.8f * lidOpen, giftLidSmall.right, giftLidSmall.bottom)
+                canvas.translate(0f, -ThemePackDecor.GIFT_LID_LIFT_DP * 0.8f * lidOpen)
                 canvas.drawRoundRect(giftLidSmall, 1.5f, 1.5f, fillPaint)
                 strokePaint.alpha = (0.15f * 255).toInt()
                 canvas.drawRoundRect(giftLidSmall, 1.5f, 1.5f, strokePaint)
+                canvas.restore()
+
                 fillPaint.color = accent
                 canvas.drawRect(giftRibbonSmall, fillPaint)
             }
         }
 
         if (snowColor != 0) drawSnow(canvas, viewW, viewH, t)
+
+        if (animating) {
+            drawTrailSparks(canvas, animMs)
+            drawConfetti(canvas, animMs)
+            drawSleigh(canvas, viewW, animMs)
+        }
+    }
+
+    /**
+     * Advances the Christmas animation in animation time: auto-launches the sleigh every
+     * [ThemePackDecor.SLEIGH_LAUNCH_PERIOD_MS], detects its tree and clock crossings once
+     * per pass, spawns the trail, decays the snow gust, steps the confetti and the shared
+     * clock spring. Called from [drawChristmas] only, inside the frame loop.
+     */
+    private fun updateChristmas(animMs: Long, viewW: Float, viewH: Float) {
+        val dtS = ((animMs - lastChristmasAnimMs) / 1000f).coerceIn(0f, PHYSICS_MAX_DT_S)
+        lastChristmasAnimMs = animMs
+
+        snowWindDpS = ThemePackDecor.gustDecay(snowWindDpS, dtS)
+
+        if (sleighLaunch == null && animMs - lastSleighLaunchMs >= ThemePackDecor.SLEIGH_LAUNCH_PERIOD_MS) {
+            lastSleighLaunchMs = animMs
+            launchSleigh(animMs)
+        }
+
+        sleighLaunch?.let { launch ->
+            val progress = ThemePackDecor.sleighProgress(animMs, launch.startMs, launch.durationMs)
+            val x = ThemePackDecor.sleighXDp(viewW, launch.dir, progress)
+            val y = ThemePackDecor.sleighYDp(launch.baseY, progress)
+
+            // Passing the tree: the star flashes, the gift lids pop and confetti bursts.
+            if (!launch.touchedTree) {
+                val treeCentreX = edgeX(
+                    anchoredRight = true,
+                    offset = CHRISTMAS_TREE_EDGE_DP,
+                    elementW = CHRISTMAS_TREE_W_DP,
+                    viewW = viewW,
+                ) + CHRISTMAS_TREE_W_DP / 2f
+                if (ThemePackDecor.crossedX(treeCentreX, launch.prevX, x)) {
+                    launch.touchedTree = true
+                    giftPopStartMs = animMs
+                    starFlashStartMs = animMs
+                    spawnConfetti(animMs, viewW, viewH)
+                }
+            }
+
+            // Passing the clock: a snow gust and a kick on the shared clock spring.
+            if (!launch.touchedClock && updateClockCentreDp()) {
+                if (ThemePackDecor.crossedX(clockCentreDp[0], launch.prevX, x)) {
+                    launch.touchedClock = true
+                    snowWindDpS += launch.dir * ThemePackDecor.SLEIGH_GUST_DP_S
+                    clockAngularVelDegS += ThemePackDecor.clockKickDegS(
+                        clockCentreDp[0], x, Random.nextFloat(),
+                    )
+                    clockKicked = true
+                    clockView?.let { clock ->
+                        clock.pivotX = clock.width * CLOCK_PIVOT_X_FRACTION
+                        clock.pivotY = clock.height * CLOCK_PIVOT_Y_FRACTION
+                    }
+                }
+            }
+
+            // Sparkle trail shed from the back of the sleigh.
+            if (progress < 1f && Random.nextFloat() < 0.75f) {
+                trailSparks.add(
+                    TrailSpark(
+                        x0 = x - launch.dir * CHRISTMAS_TRAIL_OFFSET_X_DP + (Random.nextFloat() * 2f - 1f) * 8f,
+                        y0 = y + 18f + Random.nextFloat() * 16f,
+                        vx = -launch.dir * (6f + Random.nextFloat() * 14f) + (Random.nextFloat() * 2f - 1f) * 6f,
+                        vy = 5f + Random.nextFloat() * 11f,
+                        birthMs = animMs,
+                        ttlMs = 500L + Random.nextLong(400L),
+                        radius = 1f + Random.nextFloat() * 1.2f,
+                        color = christmasParticleColor(),
+                    ),
+                )
+            }
+
+            launch.prevX = x
+            if (progress >= 1f) sleighLaunch = null
+        }
+
+        trailSparks.removeAll { animMs - it.birthMs >= it.ttlMs }
+
+        val floorY = viewH - CHRISTMAS_CONFETTI_FLOOR_DP
+        var i = 0
+        while (i < confetti.size) {
+            val piece = confetti[i]
+            if (animMs - piece.birthMs >= piece.ttlMs) {
+                confetti.removeAt(i)
+                continue
+            }
+            val state = ThemePackDecor.confettiStep(
+                piece.x, piece.y, piece.vx, piece.vy, dtS, floorY,
+            )
+            piece.x = state.x
+            piece.y = state.y
+            piece.vx = state.vx
+            piece.vy = state.vy
+            piece.rotationDeg += piece.spinDegS * dtS
+            i++
+        }
+
+        stepClockWobble(dtS)
+    }
+
+    /**
+     * Starts one flyover at [startMs]: a random direction, a baseline in the band below the
+     * header text, and a 6-7.6s crossing. No-op unless the Christmas dressing is animating.
+     */
+    private fun launchSleigh(startMs: Long) {
+        if (!animating || family != ThemePackDecor.FAMILY_CHRISTMAS) return
+        val density = resources.displayMetrics.density.coerceAtLeast(0.1f)
+        val viewW = width / density
+        val viewH = height / density
+        if (viewW <= 0f || viewH <= 0f) return
+        val dir = if (Random.nextBoolean()) 1 else -1
+        val baseY = viewH * (
+            ThemePackDecor.SLEIGH_MIN_Y_FRACTION +
+                Random.nextFloat() * (ThemePackDecor.SLEIGH_MAX_Y_FRACTION - ThemePackDecor.SLEIGH_MIN_Y_FRACTION)
+            )
+        sleighLaunch = SleighLaunch(
+            dir = dir,
+            baseY = baseY,
+            startMs = startMs,
+            durationMs = ThemePackDecor.SLEIGH_MIN_DURATION_MS + Random.nextLong(ThemePackDecor.SLEIGH_DURATION_JITTER_MS),
+            prevX = ThemePackDecor.sleighXDp(viewW, dir, 0f),
+        )
+    }
+
+    /** Bursts [ThemePackDecor.CONFETTI_COUNT] confetti pieces from the gift pile. */
+    private fun spawnConfetti(animMs: Long, viewW: Float, viewH: Float) {
+        val giftsH = CHRISTMAS_GIFTS_W_DP * 34f / 40f
+        val left = edgeX(anchoredRight = true, offset = CHRISTMAS_GIFTS_EDGE_DP, elementW = CHRISTMAS_GIFTS_W_DP, viewW = viewW)
+        val top = edgeY(anchoredBottom = true, offset = CHRISTMAS_GIFTS_BOTTOM_DP, elementH = giftsH, viewH = viewH)
+        for (i in 0 until ThemePackDecor.CONFETTI_COUNT) {
+            confetti.add(
+                Confetti(
+                    x = left + CHRISTMAS_GIFTS_W_DP / 2f + (Random.nextFloat() * 2f - 1f) * 6f,
+                    y = top + 8f + (Random.nextFloat() * 2f - 1f) * 4f,
+                    vx = (Random.nextFloat() * 2f - 1f) * 130f,
+                    vy = -70f - Random.nextFloat() * 160f,
+                    birthMs = animMs,
+                    ttlMs = ThemePackDecor.CONFETTI_TTL_MIN_MS + Random.nextLong(ThemePackDecor.CONFETTI_TTL_JITTER_MS),
+                    color = christmasParticleColor(),
+                    halfW = 1.5f + Random.nextFloat(),
+                    halfH = 2f + Random.nextFloat() * 1.5f,
+                    rotationDeg = Random.nextFloat() * 360f,
+                    spinDegS = (Random.nextFloat() * 2f - 1f) * 480f,
+                ),
+            )
+        }
+    }
+
+    /** Accent, second accent or snow, so trail and confetti follow the active pack. */
+    private fun christmasParticleColor(): Int = when (Random.nextInt(3)) {
+        0 -> accent
+        1 -> accentSecondary
+        else -> if (snowColor != 0) snowColor else Color.WHITE
+    }
+
+    /** Draws the sleigh art at its flight position, mirrored when flying right to left. */
+    private fun drawSleigh(canvas: Canvas, viewW: Float, animMs: Long) {
+        val launch = sleighLaunch ?: return
+        val art = sleighArt ?: return
+        val progress = ThemePackDecor.sleighProgress(animMs, launch.startMs, launch.durationMs)
+        if (progress <= 0f || progress >= 1f) return
+        val x = ThemePackDecor.sleighXDp(viewW, launch.dir, progress)
+        val y = ThemePackDecor.sleighYDp(launch.baseY, progress)
+        canvas.withTranslation(x, y) {
+            if (launch.dir < 0) canvas.scale(-1f, 1f)
+            canvas.rotate(ThemePackDecor.sleighTiltDeg(progress, launch.dir))
+            val scale = ThemePackDecor.SLEIGH_SCALE
+            art.setBounds(
+                (-ThemePackDecor.SLEIGH_ANCHOR_X_DP * scale).toInt(),
+                (-ThemePackDecor.SLEIGH_ANCHOR_Y_DP * scale).toInt(),
+                ((ThemePackDecor.SLEIGH_ART_W_DP - ThemePackDecor.SLEIGH_ANCHOR_X_DP) * scale).toInt(),
+                ((ThemePackDecor.SLEIGH_ART_H_DP - ThemePackDecor.SLEIGH_ANCHOR_Y_DP) * scale).toInt(),
+            )
+            art.draw(canvas)
+        }
+    }
+
+    /** Trail sparkles: small dots fading over their life, drifting from their birth point. */
+    private fun drawTrailSparks(canvas: Canvas, animMs: Long) {
+        for (spark in trailSparks) {
+            val ageMs = animMs - spark.birthMs
+            val life = ageMs.toFloat() / spark.ttlMs
+            val ageS = ageMs / 1000f
+            fillPaint.color = spark.color
+            fillPaint.alpha = ((1f - life).coerceIn(0f, 1f) * 255).toInt()
+            canvas.drawCircle(spark.x0 + spark.vx * ageS, spark.y0 + spark.vy * ageS, spark.radius, fillPaint)
+        }
+        fillPaint.alpha = 255
+    }
+
+    /** Gift-pop confetti: rotated rectangles fading out as they fall and bounce. */
+    private fun drawConfetti(canvas: Canvas, animMs: Long) {
+        for (piece in confetti) {
+            val life = (animMs - piece.birthMs).toFloat() / piece.ttlMs
+            fillPaint.color = piece.color
+            fillPaint.alpha = ((1f - life).coerceIn(0f, 1f) * 255).toInt()
+            canvas.save()
+            canvas.translate(piece.x, piece.y)
+            canvas.rotate(piece.rotationDeg)
+            canvas.drawRect(-piece.halfW, -piece.halfH, piece.halfW, piece.halfH, fillPaint)
+            canvas.restore()
+        }
+        fillPaint.alpha = 255
     }
 
     private fun bulbColor(index: Int): Int = when (index % 3) {
@@ -1385,17 +1698,49 @@ class HomeDecorView @JvmOverloads constructor(
         else -> if (snowColor != 0) snowColor else accent
     }
 
-    private fun drawOrnament(canvas: Canvas, cx: Float, cy: Float, color: Int) {
+    /** One tree ornament: its twinkle phase is staggered by [index] so the lights chase. */
+    private fun drawOrnament(canvas: Canvas, cx: Float, cy: Float, color: Int, index: Int, t: Float) {
+        val alpha = if (animating) {
+            ThemePackDecor.twinkleAlpha(ThemePackDecor.ornamentPhase(t, index))
+        } else {
+            1f
+        }
         fillPaint.color = color
+        fillPaint.alpha = (alpha * 255).toInt()
+        canvas.drawCircle(cx, cy, 2f * ThemePackDecor.ornamentScale(alpha), fillPaint)
+    }
+
+    /** Tree star: flashes and swells with a soft halo as the sleigh passes. */
+    private fun drawTreeStar(canvas: Canvas, animMs: Long) {
+        val flash = if (animating && starFlashStartMs >= 0L) {
+            ThemePackDecor.starFlashAmount(animMs - starFlashStartMs)
+        } else {
+            0f
+        }
+        fillPaint.color = accentSecondary
+        if (flash > 0f) {
+            fillPaint.alpha = (0.25f * flash * 255).toInt()
+            canvas.drawCircle(22f, 4.6f, 6f + 6f * flash, fillPaint)
+        }
         fillPaint.alpha = 255
-        canvas.drawCircle(cx, cy, 2f, fillPaint)
+        canvas.withTranslation(22f, 4.6f) {
+            val scale = ThemePackDecor.starFlashScale(flash)
+            canvas.withScale(scale, scale) {
+                canvas.withTranslation(-22f, -4.6f) {
+                    canvas.drawPath(treeStarPath, fillPaint)
+                }
+            }
+        }
     }
 
     private fun drawSnow(canvas: Canvas, viewW: Float, viewH: Float, t: Float) {
         fillPaint.color = snowColor
+        val wind = if (animating) snowWindDpS else 0f
         for (i in 0 until SNOWFLAKE_COUNT) {
-            val xFraction = (6 + i * 12) / 100f
-            val x = (if (mirror) 1f - xFraction else xFraction) * viewW
+            val xFraction = (i + 0.5f) / SNOWFLAKE_COUNT
+            var x = (if (mirror) 1f - xFraction else xFraction) * viewW + wind
+            // A gust blows flakes across the edge; wrap them so none pile up off-screen.
+            if (viewW > 0f) x = ((x % viewW) + viewW) % viewW
             val progress = if (animating) {
                 ThemePackDecor.snowProgress(t, periodS = SNOW_FALL_BASE_S + (i % 4) * 2.5f, delayS = -i * 1.7f)
             } else {
@@ -1790,7 +2135,18 @@ class HomeDecorView @JvmOverloads constructor(
         private const val EMBER_TTL_MIN_MS = 2200L
         private const val EMBER_TTL_JITTER_MS = 1800L
 
-        private const val SNOWFLAKE_COUNT = 8
+        // Christmas dressing (christmas-dressing-mock.html): tree and gift anchors are shared
+        // by the drawing and the sleigh's crossing triggers.
+        private const val CHRISTMAS_TREE_W_DP = 88f
+        private const val CHRISTMAS_TREE_EDGE_DP = 12f
+        private const val CHRISTMAS_TREE_TOP_DP = 278f
+        private const val CHRISTMAS_GIFTS_W_DP = 56f
+        private const val CHRISTMAS_GIFTS_EDGE_DP = 12f
+        private const val CHRISTMAS_GIFTS_BOTTOM_DP = 20f
+        private const val CHRISTMAS_TRAIL_OFFSET_X_DP = 36f
+        private const val CHRISTMAS_CONFETTI_FLOOR_DP = 28f
+
+        private const val SNOWFLAKE_COUNT = 14
         private const val SNOW_FALL_BASE_S = 7f
     }
 }

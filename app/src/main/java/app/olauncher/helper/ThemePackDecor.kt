@@ -34,6 +34,13 @@ object ThemePackDecor {
     }
 
     /**
+     * Whether [family] has a double-tap celebration to fire: Diwali's rocket salvo,
+     * Christmas's sleigh flyover. Plain packs and unknown families have none.
+     */
+    fun hasCelebration(family: String?): Boolean =
+        family == FAMILY_DIWALI || family == FAMILY_CHRISTMAS
+
+    /**
      * Pack background scrim opacity: stored as a percent, 0 (wallpaper only) to
      * [BACKGROUND_OPACITY_MAX] (solid pack colour).
      */
@@ -316,4 +323,164 @@ object ThemePackDecor {
 
     /** Total live embers the sky holds; the oldest are removed when a burst exceeds this. */
     const val EMBER_CAP = 90
+
+    // ---- Christmas sleigh (christmas-dressing-mock.html) ----
+
+    /** Auto flyover cadence in animation-time ms (mock: every 11s). */
+    const val SLEIGH_LAUNCH_PERIOD_MS = 11000L
+
+    /** Flyover duration range in ms: the sleigh takes 6 to 7.6 seconds to cross. */
+    const val SLEIGH_MIN_DURATION_MS = 6000L
+    const val SLEIGH_DURATION_JITTER_MS = 1600L
+
+    /** Draw scale of the composed sleigh art (drawable viewport dp to screen dp). */
+    const val SLEIGH_SCALE = 1.3f
+
+    /** The sleigh body anchor inside the 140x76 drawable viewport, in dp. */
+    const val SLEIGH_ANCHOR_X_DP = 30f
+    const val SLEIGH_ANCHOR_Y_DP = 44f
+    const val SLEIGH_ART_W_DP = 140f
+    const val SLEIGH_ART_H_DP = 76f
+
+    /**
+     * Horizontal lead-in and lead-out beyond the view edges: the sleigh starts fully
+     * off-screen and ends fully off-screen, so nothing pops in or out mid-air.
+     */
+    const val SLEIGH_EDGE_OVERSHOOT_DP = 170f
+
+    /** Vertical bob amplitude (dp) and nose tilt amplitude (degrees) along the flight. */
+    const val SLEIGH_BOB_DP = 12f
+    const val SLEIGH_TILT_DEG = 6f
+
+    /** Flight baseline band as fractions of view height: below the header text. */
+    const val SLEIGH_MIN_Y_FRACTION = 0.22f
+    const val SLEIGH_MAX_Y_FRACTION = 0.29f
+
+    /** Progress of a flyover: 0 at launch, 1 when the crossing time is over. */
+    fun sleighProgress(animMs: Long, startMs: Long, durationMs: Long): Float =
+        if (durationMs <= 0L) 1f else ((animMs - startMs).toFloat() / durationMs).coerceIn(0f, 1f)
+
+    /**
+     * Horizontal anchor (dp) of the sleigh: enters off one edge and exits off the other.
+     * [dir] >= 0 flies left to right; negative flies right to left.
+     */
+    fun sleighXDp(viewW: Float, dir: Int, progress: Float): Float {
+        val p = progress.coerceIn(0f, 1f)
+        val span = viewW + 2f * SLEIGH_EDGE_OVERSHOOT_DP
+        return if (dir >= 0) {
+            -SLEIGH_EDGE_OVERSHOOT_DP + span * p
+        } else {
+            viewW + SLEIGH_EDGE_OVERSHOOT_DP - span * p
+        }
+    }
+
+    /** Vertical bob (dp) along the flight: one full sine over the crossing. */
+    fun sleighYDp(baseY: Float, progress: Float): Float =
+        baseY + SLEIGH_BOB_DP * sin(2.0 * PI * progress.coerceIn(0f, 1f)).toFloat()
+
+    /** Nose tilt in degrees: tilted at the ends, level mid-flight, signed by direction. */
+    fun sleighTiltDeg(progress: Float, dir: Int): Float =
+        SLEIGH_TILT_DEG * cos(2.0 * PI * progress.coerceIn(0f, 1f)).toFloat() *
+            (if (dir >= 0) 1f else -1f)
+
+    /**
+     * Whether a point moving from [prevX] to [x] crossed [targetX] this frame, in either
+     * direction. Exactly landing on the target counts; not moving never crosses.
+     */
+    fun crossedX(targetX: Float, prevX: Float, x: Float): Boolean =
+        prevX != x && (prevX - targetX) * (x - targetX) <= 0f
+
+    /** Snow gust speed (dp/s) a passing sleigh adds, and its exponential decay per second. */
+    const val SLEIGH_GUST_DP_S = 170f
+    const val GUST_DECAY_PER_S = 1.7f
+
+    /** Gust speed [dtS] seconds after it was [windDpS] (decays toward zero, never flips). */
+    fun gustDecay(windDpS: Float, dtS: Float): Float =
+        windDpS * exp(-GUST_DECAY_PER_S * dtS.coerceAtLeast(0f))
+
+    // ---- Christmas gift pop and star flash ----
+
+    /** Gift lid animation: open over [GIFT_POP_OPEN_MS], hold, then close. */
+    const val GIFT_POP_OPEN_MS = 350L
+    const val GIFT_POP_HOLD_MS = 2600L
+    const val GIFT_POP_CLOSE_MS = 350L
+
+    /** Lid lift (dp) and tilt (degrees) at fully open. */
+    const val GIFT_LID_LIFT_DP = 10f
+    const val GIFT_LID_TILT_DEG = 28f
+
+    /** Smoothstep, 0 to 1 with zero slope at both ends. */
+    private fun smoothstep(p: Float): Float {
+        val v = p.coerceIn(0f, 1f)
+        return v * v * (3f - 2f * v)
+    }
+
+    /**
+     * Lid open amount 0..1 [ageMs] after the pop: eased open, held, then eased shut.
+     * Negative ages (no pop yet) and ages past the close are 0.
+     */
+    fun giftLidOpenAmount(ageMs: Long): Float = when {
+        ageMs < 0L -> 0f
+        ageMs < GIFT_POP_OPEN_MS -> smoothstep(ageMs.toFloat() / GIFT_POP_OPEN_MS)
+        ageMs < GIFT_POP_OPEN_MS + GIFT_POP_HOLD_MS -> 1f
+        ageMs < GIFT_POP_OPEN_MS + GIFT_POP_HOLD_MS + GIFT_POP_CLOSE_MS ->
+            1f - smoothstep((ageMs - GIFT_POP_OPEN_MS - GIFT_POP_HOLD_MS).toFloat() / GIFT_POP_CLOSE_MS)
+        else -> 0f
+    }
+
+    /** Star flash life in ms and its scale boost at full flash. */
+    const val STAR_FLASH_MS = 900L
+    const val STAR_FLASH_SCALE_BOOST = 0.8f
+
+    /** Flash amount 0..1 [ageMs] after the sleigh passes the tree; 0 outside its life. */
+    fun starFlashAmount(ageMs: Long): Float =
+        if (ageMs < 0L || ageMs >= STAR_FLASH_MS) 0f else 1f - ageMs.toFloat() / STAR_FLASH_MS
+
+    /** Star draw scale for a flash [amount] (1 when idle). */
+    fun starFlashScale(amount: Float): Float = 1f + STAR_FLASH_SCALE_BOOST * amount.coerceIn(0f, 1f)
+
+    /** Ornament chase period and per-ornament phase step, in seconds. */
+    const val ORNAMENT_TWINKLE_PERIOD_S = 2.4f
+    const val ORNAMENT_STAGGER_S = 0.3f
+
+    /** Twinkle phase of ornament [index] at animation time [t] seconds. */
+    fun ornamentPhase(t: Float, index: Int): Float =
+        phase(t, ORNAMENT_TWINKLE_PERIOD_S, -index * ORNAMENT_STAGGER_S)
+
+    /** Ornament radius scale for a twinkle [alpha] (0.2..1): 0.9 at the dimmest, 1.35 at full. */
+    fun ornamentScale(alpha: Float): Float = 0.75f + 0.6f * alpha.coerceIn(0f, 1f)
+
+    // ---- Christmas confetti ----
+
+    /** Confetti physics constants (mock: gravity 260, restitution 0.45, floor vx damping 0.8). */
+    const val CONFETTI_GRAVITY_DP_S2 = 260f
+    const val CONFETTI_RESTITUTION = 0.45f
+    const val CONFETTI_FLOOR_VX_DAMPING = 0.8f
+
+    /** Pieces per gift pop and their life range in ms. */
+    const val CONFETTI_COUNT = 22
+    const val CONFETTI_TTL_MIN_MS = 2200L
+    const val CONFETTI_TTL_JITTER_MS = 1000L
+
+    /** Position and velocity of one confetti piece, in dp and dp/s. */
+    data class ConfettiState(
+        val x: Float,
+        val y: Float,
+        val vx: Float,
+        val vy: Float,
+    )
+
+    /**
+     * One step of confetti physics: gravity, integration, then a bounce off the floor
+     * ([floorY]) with restitution and horizontal damping.
+     */
+    fun confettiStep(x: Float, y: Float, vx: Float, vy: Float, dtS: Float, floorY: Float): ConfettiState {
+        val nvy = vy + CONFETTI_GRAVITY_DP_S2 * dtS
+        val nx = x + vx * dtS
+        val ny = y + nvy * dtS
+        if (ny > floorY) {
+            return ConfettiState(nx, floorY, vx * CONFETTI_FLOOR_VX_DAMPING, -abs(nvy) * CONFETTI_RESTITUTION)
+        }
+        return ConfettiState(nx, ny, vx, nvy)
+    }
 }

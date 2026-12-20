@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 40" width="72" height="40">
+  <g stroke="#2C1613" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+    
+    <g transform="translate(4, 3)">
+      
+      <path d="M 9,17 L 3,19 C 1,20 1,22 3,22 L 8,20" fill="#8A5A34" />
+      <path d="M 11,16 L 4,21 C 2,23 3,25 5,24 L 10,19" fill="#8A5A34" />
+      
+      <path d="M 8,16 C 11,12 18,12 21,15 C 23,17 21,21 17,21 C 12,21 9,19 8,16 Z" fill="#B97B4E" />
+      
+      <path d="M 8,15 L 5,14 C 4,14 4,16 6,16 Z" fill="#8A5A34" />
+      
+      <path d="M 18,15 C 20,11 23,8 26,8 L 29,10 C 31,11 31,13 28,14 C 26,15 22,17 19,18 Z" fill="#B97B4E" />
+      
+      <path d="M 23,8 L 21,5 C 21,4 22,4 23,6 Z" fill="#8A5A34" />
+      
+      <path d="M 24,7 L 24,2 M 24,4 L 22,2 M 24,3 L 26,2" fill="none" stroke="#8A5A34" stroke-width="1.2" />
+      <path d="M 26,7 L 27,1 M 27,4 L 29,2 M 27,3 L 26,1" fill="none" stroke="#8A5A34" stroke-width="1.2" />
+      
+      <circle cx="27" cy="11" r="0.6" fill="#2C1613" stroke="none" />
+      
+      <circle cx="30" cy="11" r="1" fill="#8A5A34" />
+      
+      <path d="M 19,19 L 24,24 C 25,25 27,24 26,22 L 21,18" fill="#8A5A34" />
+      <path d="M 18,19 L 22,25 C 23,26 25,25 24,23 L 20,18" fill="#8A5A34" />
+    </g>
+
+    
+    <g transform="translate(28, 7)">
+      
+      <path d="M 9,17 L 3,19 C 1,20 1,22 3,22 L 8,20" fill="#8A5A34" />
+      <path d="M 11,16 L 4,21 C 2,23 3,25 5,24 L 10,19" fill="#8A5A34" />
+      
+      <path d="M 8,16 C 11,12 18,12 21,15 C 23,17 21,21 17,21 C 12,21 9,19 8,16 Z" fill="#B97B4E" />
+      
+      <path d="M 8,15 L 5,14 C 4,14 4,16 6,16 Z" fill="#8A5A34" />
+      
+      <path d="M 18,15 C 20,11 23,8 26,8 L 29,10 C 31,11 31,13 28,14 C 26,15 22,17 19,18 Z" fill="#B97B4E" />
+      
+      <path d="M 23,8 L 21,5 C 21,4 22,4 23,6 Z" fill="#8A5A34" />
+      
+      <path d="M 24,7 L 24,2 M 24,4 L 22,2 M 24,3 L 26,2" fill="none" stroke="#8A5A34" stroke-width="1.2" />
+      <path d="M 26,7 L 27,1 M 27,4 L 29,2 M 27,3 L 26,1" fill="none" stroke="#8A5A34" stroke-width="1.2" />
+      
+      <circle cx="27" cy="11" r="0.6" fill="#2C1613" stroke="none" />
+      
+      <circle cx="30" cy="11.2" r="1.5" fill="#FF6459" />
+      
+      <path d="M 19,19 L 24,24 C 25,25 27,24 26,22 L 21,18" fill="#8A5A34" />
+      <path d="M 18,19 L 22,25 C 23,26 25,25 24,23 L 20,18" fill="#8A5A34" />
+    </g>
+    
+    
+    <path d="M 1,22 C 10,21 18,22 30,22 C 34,22 42,21 53,21" fill="none" stroke="#8A5A34" stroke-width="0.8" />
+  </g>
+</svg>

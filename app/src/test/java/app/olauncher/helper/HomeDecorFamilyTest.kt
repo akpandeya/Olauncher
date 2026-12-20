@@ -44,6 +44,15 @@ class HomeDecorFamilyTest {
         assertEquals(ThemePackDecor.FAMILY_DIWALI, ThemePackDecor.familyFor("Diwali-Dark"))
     }
 
+    @Test
+    fun `only the seasonal families celebrate on double-tap`() {
+        assertTrue(ThemePackDecor.hasCelebration(ThemePackDecor.FAMILY_DIWALI))
+        assertTrue(ThemePackDecor.hasCelebration(ThemePackDecor.FAMILY_CHRISTMAS))
+        assertFalse(ThemePackDecor.hasCelebration(ThemePackDecor.FAMILY_HALLOWEEN))
+        assertFalse(ThemePackDecor.hasCelebration(null))
+        assertFalse(ThemePackDecor.hasCelebration("thumbline"))
+    }
+
     // ---- phase ----
 
     @Test

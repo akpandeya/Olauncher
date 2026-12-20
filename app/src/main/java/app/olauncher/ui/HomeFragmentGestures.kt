@@ -96,11 +96,12 @@ internal fun HomeFragment.runGesture(slot: GestureSlot, default: () -> Unit) {
         }
         GestureAction.FIREWORKS -> binding.homeDecor.fireSalvo()
         GestureAction.NOTHING -> {
-            // Rockets fill only the empty double-tap: any chosen action takes precedence, and
-            // fireSalvo itself no-ops unless the Diwali dressing is animating. Double-tap on an
-            // app label never reaches here: the label views run their own touch listener.
+            // The seasonal celebration fills only the empty double-tap: any chosen action
+            // takes precedence, and fireSalvo itself no-ops unless a celebrating dressing
+            // (Diwali rockets, Christmas sleigh) is animating. Double-tap on an app label
+            // never reaches here: the label views run their own touch listener.
             if (slot == GestureSlot.DOUBLE_TAP &&
-                ThemePackDecor.familyFor(prefs.themePackId) == ThemePackDecor.FAMILY_DIWALI
+                ThemePackDecor.hasCelebration(ThemePackDecor.familyFor(prefs.themePackId))
             ) {
                 binding.homeDecor.fireSalvo()
             }
