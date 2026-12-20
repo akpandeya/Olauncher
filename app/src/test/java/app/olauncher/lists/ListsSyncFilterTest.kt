@@ -40,6 +40,7 @@ class ListsSyncFilterTest {
             title: String,
             description: String,
             dueDay: Long?,
+            percentDone: Double,
         ): VResult = VResult.Ok(201, """{"id":901,"project_id":$projectId,"title":"$title"}""", 1)
 
         override suspend fun updateTask(token: String, id: Long, bodyJson: String): VResult =

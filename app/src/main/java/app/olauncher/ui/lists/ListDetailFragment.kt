@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
 import androidx.lifecycle.lifecycleScope
@@ -26,6 +27,7 @@ import app.olauncher.helper.SystemMotion
 import app.olauncher.helper.UndoMessage
 import app.olauncher.helper.showKeyboard
 import app.olauncher.helper.showPopupMenu
+import app.olauncher.helper.showToast
 import app.olauncher.lists.ListRows
 import app.olauncher.lists.Lists
 import app.olauncher.lists.ListsState
@@ -35,10 +37,9 @@ import app.olauncher.lists.TodoItem
 import app.olauncher.lists.TodoList
 import app.olauncher.ui.BaseFragment
 import app.olauncher.ui.today.ImeInset
+import app.olauncher.ui.today.TodayChips
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -58,13 +59,6 @@ class ListDetailFragment : BaseFragment(), DetailHost {
 
     /** How many done items the expanded section currently shows. */
     private var doneLimit = ListRows.DONE_PAGE_SIZE
-
-    /** Item ids shown done but not written yet; a second tap inside the window cancels. */
-    private val pendingTicks = LinkedHashSet<String>()
-    private val tickJobs = HashMap<String, Job>()
-
-    /** Bumped whenever settling ticks are cancelled, so none can land later. */
-    private var tickGeneration = 0
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         _binding = FragmentListDetailBinding.inflate(inflater, container, false)
@@ -103,6 +97,7 @@ class ListDetailFragment : BaseFragment(), DetailHost {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) {
                 setQuickAddEnabled(!s.isNullOrBlank())
+                renderSuggestions()
             }
         })
         setQuickAddEnabled(!binding.etQuickAdd.text.isNullOrBlank())
@@ -173,8 +168,6 @@ class ListDetailFragment : BaseFragment(), DetailHost {
         b.btnQuickAdd.alpha = if (enabled) 1f else QUICK_ADD_DISABLED_ALPHA
     }
 
-    private fun settleDelayMs(): Long = resources.getInteger(R.integer.list_settle_delay_ms).toLong()
-
     override fun onResume() {
         super.onResume()
         if (listId == null) return
@@ -184,7 +177,6 @@ class ListDetailFragment : BaseFragment(), DetailHost {
     override fun onPause() {
         super.onPause()
         listId?.let { drafts[it] = _binding?.etQuickAdd?.text?.toString().orEmpty() }
-        flushPendingTicks()
     }
 
     private fun reload(scrollToLastOpen: Boolean = false) {
@@ -211,7 +203,6 @@ class ListDetailFragment : BaseFragment(), DetailHost {
             expanded.contains(listId),
             doneLimit,
             effectiveLabel(listId),
-            pendingTicks,
         )
         adapter.submitList(rows) {
             val b = _binding ?: return@submitList
@@ -221,6 +212,7 @@ class ListDetailFragment : BaseFragment(), DetailHost {
             }
             maybeFocusComposer(rows)
         }
+        renderSuggestions()
     }
 
     /** The remembered label that still exists, or null for All. */
@@ -250,12 +242,23 @@ class ListDetailFragment : BaseFragment(), DetailHost {
         Haptics.tick(binding.etQuickAdd)
         binding.etQuickAdd.setText("")
         binding.etQuickAdd.requestFocus()
+        val listTitle = state.lists.firstOrNull { it.id == listId }?.title.orEmpty()
         viewLifecycleOwner.lifecycleScope.launch {
+            var existing: List<String> = emptyList()
             withContext(Dispatchers.IO) {
-                store.update { Lists.addMany(it, listId, titles, System.currentTimeMillis()).state }
+                store.update { current ->
+                    val result = Lists.addMany(current, listId, titles, System.currentTimeMillis())
+                    existing = result.existing
+                    result.state
+                }
                 ListsSync.requestSoon(appContext)
             }
             reload(scrollToLastOpen = true)
+            if (existing.isNotEmpty()) {
+                // Done matches stay done: the composer's autocomplete is the
+                // explicit way to reopen one.
+                activity?.showToast(getString(R.string.lists_already_in, listTitle, existing.joinToString(", ")))
+            }
         }
     }
 
@@ -295,63 +298,16 @@ class ListDetailFragment : BaseFragment(), DetailHost {
         ) { if (_binding != null) reload() }
     }
 
+    /**
+     * The checkbox: done reopens, picked returns to To Do, open is picked.
+     * Every step is reversible at once, so no settle window is needed.
+     */
     override fun onCheckClick(item: TodoItem) {
-        if (item.done) {
-            // Done -> open is written at once.
-            Haptics.tick(binding.root)
-            mutate { Lists.toggleDone(it, item.id, System.currentTimeMillis()) }
-            return
-        }
-        if (pendingTicks.remove(item.id)) {
-            // A second tap inside the settle window cancels the tick.
-            tickJobs.remove(item.id)?.cancel()
-            Haptics.tick(binding.root)
-            render()
-            return
-        }
-        Haptics.confirm(binding.root)
-        val generation = tickGeneration
-        pendingTicks.add(item.id)
-        render()
-        tickJobs[item.id] = viewLifecycleOwner.lifecycleScope.launch {
-            delay(settleDelayMs())
-            if (!pendingTicks.remove(item.id) || generation != tickGeneration) return@launch
-            tickJobs.remove(item.id)
-            withContext(Dispatchers.IO) {
-                store.update { current ->
-                    if (generation == tickGeneration) Lists.toggleDone(current, item.id, System.currentTimeMillis())
-                    else current
-                }
-                if (generation == tickGeneration) ListsSync.requestSoon(appContext)
-            }
-            if (generation == tickGeneration) reload()
-        }
-    }
-
-    /** Drops every tick still settling, so a Start over cannot be undone by one. */
-    private fun cancelPendingTicks() {
-        tickGeneration++
-        pendingTicks.clear()
-        tickJobs.values.forEach { it.cancel() }
-        tickJobs.clear()
-    }
-
-    /** Writes every tick still settling, so leaving the screen does not drop one. */
-    private fun flushPendingTicks() {
-        if (pendingTicks.isEmpty()) return
-        val ids = pendingTicks.toList()
-        cancelPendingTicks()
-        AppScope.scope.launch {
-            store.update { current ->
-                var updated = current
-                val now = System.currentTimeMillis()
-                for (id in ids) updated = Lists.toggleDone(updated, id, now)
-                updated
-            }
-            ListsSync.requestSoon(appContext)
-            withContext(Dispatchers.Main) {
-                if (_binding != null) reload()
-            }
+        Haptics.tick(binding.root)
+        when {
+            item.done -> mutate { Lists.toggleDone(it, item.id, System.currentTimeMillis()) }
+            item.picked -> mutate { Lists.unpickItem(it, item.id, System.currentTimeMillis()) }
+            else -> mutate { Lists.pickItem(it, item.id, System.currentTimeMillis()) }
         }
     }
 
@@ -384,11 +340,10 @@ class ListDetailFragment : BaseFragment(), DetailHost {
         clearDone(listId, anchor)
     }
 
-    /** Reopens every ticked item in place; the snapshot makes Undo exact. */
+    /** Reopens every ticked or picked item in place; the snapshot makes Undo exact. */
     override fun onStartOver() {
         val listId = listId ?: return
         if (!Lists.isChecklist(state, listId)) return
-        cancelPendingTicks()
         Haptics.confirm(binding.root)
         var unticked: List<TodoItem> = emptyList()
         viewLifecycleOwner.lifecycleScope.launch {
@@ -414,6 +369,104 @@ class ListDetailFragment : BaseFragment(), DetailHost {
                     withContext(Dispatchers.Main) { if (_binding != null) reload() }
                 }
             }
+        }
+    }
+
+    /** Completes every picked item at once; Undo restores the exact snapshots. */
+    override fun onCheckout() {
+        val listId = listId ?: return
+        Haptics.confirm(binding.root)
+        viewLifecycleOwner.lifecycleScope.launch {
+            var checkedOut: List<TodoItem> = emptyList()
+            withContext(Dispatchers.IO) {
+                store.update { current ->
+                    val result = Lists.checkout(current, listId, System.currentTimeMillis())
+                    checkedOut = result.items
+                    result.state
+                }
+                ListsSync.requestSoon(appContext)
+            }
+            reload()
+            val snapshot = checkedOut
+            if (snapshot.isEmpty()) return@launch
+            UndoMessage.show(activity, getString(R.string.lists_undo_checkout)) {
+                AppScope.scope.launch {
+                    withContext(Dispatchers.IO) {
+                        store.update { current ->
+                            var updated = current
+                            val now = System.currentTimeMillis()
+                            for (item in snapshot) updated = Lists.restoreItem(updated, item, now)
+                            updated
+                        }
+                        ListsSync.requestSoon(appContext)
+                    }
+                    withContext(Dispatchers.Main) { if (_binding != null) reload() }
+                }
+            }
+        }
+    }
+
+    /** Reopens one done item (a composer suggestion) and offers Undo. */
+    private fun reopenItem(item: TodoItem) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            var before: TodoItem? = null
+            withContext(Dispatchers.IO) {
+                store.update { current ->
+                    // Only a still-done item is reopened; a stale suggestion
+                    // chip must not offer an Undo that reverts a later edit.
+                    before = current.items.firstOrNull { it.id == item.id && it.done }
+                    Lists.undoDoneOnce(current, item.id, System.currentTimeMillis())
+                }
+                ListsSync.requestSoon(appContext)
+            }
+            _binding?.etQuickAdd?.setText("")
+            reload()
+            val restore = before ?: return@launch
+            UndoMessage.show(activity, getString(R.string.lists_undo_reopened)) {
+                AppScope.scope.launch {
+                    withContext(Dispatchers.IO) {
+                        store.update { current -> Lists.restoreItem(current, restore, System.currentTimeMillis()) }
+                        ListsSync.requestSoon(appContext)
+                    }
+                    withContext(Dispatchers.Main) { if (_binding != null) reload() }
+                }
+            }
+        }
+    }
+
+    /**
+     * The composer's autocomplete: up to three matching titles of this list.
+     * A done match is offered as "· Done" and reopens on tap; an open or
+     * picked match only clears the composer, since the item already exists.
+     */
+    private fun renderSuggestions() {
+        val b = _binding ?: return
+        val listId = listId ?: return
+        // The composer holds one item per line: the line being typed is the query.
+        val query = b.etQuickAdd.text?.toString().orEmpty().lines().lastOrNull { it.isNotBlank() }.orEmpty()
+        val suggestions = Lists.suggestions(state, listId, query)
+        b.suggestionRow.removeAllViews()
+        b.suggestionRow.visibility = if (suggestions.isEmpty()) View.GONE else View.VISIBLE
+        val context = b.root.context
+        val gap = resources.getDimensionPixelSize(R.dimen.list_text_gap)
+        for (item in suggestions) {
+            val text = if (item.done) {
+                context.getString(R.string.lists_suggestion_done, item.title)
+            } else {
+                item.title
+            }
+            val chip = TodayChips.newSelectableChip(context, text)
+            chip.maxLines = 1
+            chip.setOnClickListener {
+                if (item.done) reopenItem(item) else b.etQuickAdd.setText("")
+            }
+            b.suggestionRow.addView(
+                chip,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { marginEnd = gap },
+            )
         }
     }
 

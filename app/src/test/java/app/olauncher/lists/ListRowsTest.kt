@@ -15,6 +15,7 @@ class ListRowsTest {
         id: String,
         title: String,
         done: Boolean = false,
+        picked: Boolean = false,
         created: Long = 1L,
         doneAt: Long? = null,
         dueDay: Long? = null,
@@ -26,6 +27,7 @@ class ListRowsTest {
         title = title,
         labels = labels,
         done = done,
+        picked = picked,
         created = created,
         updated = created,
         doneAt = doneAt,
@@ -254,14 +256,24 @@ class ListRowsTest {
     }
 
     @Test
-    fun `a pending tick is carried by its item row`() {
-        val current = state(item("i-1", "A"))
-        val plain = ListRows.build(current, list.id, today = 10L).filterIsInstance<ListRows.Row.Item>().single()
-        val pending = ListRows.build(current, list.id, today = 10L, pendingDoneIds = setOf("i-1"))
-            .filterIsInstance<ListRows.Row.Item>().single()
-        assertFalse(plain.pendingDone)
-        assertTrue(pending.pendingDone)
-        assertTrue(plain != pending)
+    fun `picked items come after open ones with a checkout row`() {
+        val current = state(
+            item("i-picked", "B", picked = true, created = 5L),
+            item("i-open", "A", created = 1L),
+            item("i-done", "C", done = true, doneAt = 9L),
+        )
+        val rows = ListRows.build(current, list.id, today = 10L)
+        assertEquals(
+            listOf("A", "B"),
+            rows.filterIsInstance<ListRows.Row.Item>().filter { !it.item.done }.map { it.item.title },
+        )
+        assertEquals(1, rows.filterIsInstance<ListRows.Row.Checkout>().single().picked)
+    }
+
+    @Test
+    fun `no checkout row without picked items`() {
+        val rows = ListRows.build(state(item("i-1", "A")), list.id, today = 10L)
+        assertTrue(rows.filterIsInstance<ListRows.Row.Checkout>().isEmpty())
     }
 
     @Test

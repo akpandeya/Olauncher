@@ -3,8 +3,6 @@ package app.olauncher.lists
 import app.olauncher.data.AppModel
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -48,18 +46,17 @@ class ListsCaptureTest {
     }
 
     @Test
-    fun `shopping capture revives a done match instead of adding a second item`() {
+    fun `shopping capture reports a done match instead of reviving it`() {
         val base = seeded()
         val created = Lists.addItem(base, shoppingId(base), "Milk", NOW - 10_000L)
         val doneId = created.items.single().id
         val done = Lists.toggleDone(created, doneId, NOW - 5_000L)
-        val outcome = capture(done, AppModel.Result.Action.AddShopping(listOf("milk"))) as ListsCapture.Outcome.Added
-        assertEquals(1, outcome.added)
-        assertEquals("Shopping", outcome.listTitle)
-        val item = outcome.state.items.single()
-        assertEquals(doneId, item.id)
-        assertFalse(item.done)
-        assertNull(item.doneAt)
+        val outcome = capture(done, AppModel.Result.Action.AddShopping(listOf("milk")))
+        assertTrue(outcome is ListsCapture.Outcome.Exists)
+        val exists = outcome as ListsCapture.Outcome.Exists
+        assertEquals("Shopping", exists.listTitle)
+        assertEquals(listOf("milk"), exists.titles)
+        assertEquals(done, exists.state)
     }
 
     @Test
@@ -81,20 +78,21 @@ class ListsCaptureTest {
     }
 
     @Test
-    fun `plain note capture revives a done inbox item with its due day`() {
+    fun `plain note capture reports a done inbox item instead of reviving it`() {
         val base = seeded()
         val created = Lists.addItem(base, inboxId(base), "Pay rent", NOW - 10_000L)
         val doneId = created.items.single().id
         val done = Lists.toggleDone(created, doneId, NOW - 5_000L)
         val day = LocalDate.of(2024, 3, 4)
-        val outcome = capture(done, AppModel.Result.Action.SaveNote("  PAY   RENT ", day)) as ListsCapture.Outcome.Inbox
-        assertEquals(1, outcome.added)
-        val item = outcome.state.items.single()
+        val outcome = capture(done, AppModel.Result.Action.SaveNote("  PAY   RENT ", day))
+        assertTrue(outcome is ListsCapture.Outcome.Exists)
+        val exists = outcome as ListsCapture.Outcome.Exists
+        assertEquals("Inbox", exists.listTitle)
+        assertEquals(listOf("PAY RENT"), exists.titles)
+        val item = exists.state.items.single()
         assertEquals(doneId, item.id)
-        assertEquals("Pay rent", item.title)
-        assertFalse(item.done)
-        assertNull(item.doneAt)
-        assertEquals(day.toEpochDay(), item.dueDay)
+        assertTrue(item.done)
+        assertEquals(done.items.single().doneAt, item.doneAt)
     }
 
     @Test
@@ -132,7 +130,7 @@ class ListsCaptureTest {
     }
 
     @Test
-    fun `checklist capture revives done items and keeps open duplicates skipped`() {
+    fun `checklist capture keeps done items done and reports existing titles`() {
         val base = seeded()
         val created = Lists.addList(base, "Groceries")
         val listId = created.list!!.id
@@ -145,14 +143,13 @@ class ListsCaptureTest {
             state,
             AppModel.Result.Action.SaveNote("[] Groceries: milk, eggs, bread", day),
         ) as ListsCapture.Outcome.Added
-        assertEquals(2, outcome.added)
+        assertEquals(1, outcome.added)
         val items = outcome.state.items.filter { it.listId == listId }
         assertEquals(3, items.size)
-        val revived = items.first { it.id == doneId }
-        assertFalse(revived.done)
-        assertNull(revived.doneAt)
-        assertEquals(day.toEpochDay(), revived.dueDay)
-        assertEquals(listOf("Eggs", "bread"), items.filter { it.id != doneId }.map { it.title })
+        val stillDone = items.first { it.id == doneId }
+        assertTrue(stillDone.done)
+        assertEquals(NOW - 5_000L, stillDone.doneAt)
+        assertEquals(day.toEpochDay(), items.first { it.title == "bread" }.dueDay)
     }
 
     @Test

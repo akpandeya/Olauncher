@@ -786,6 +786,8 @@
     <string name="lists_done_header" tools:ignore="MissingTranslation">Done (%1$d)</string>
     <string name="lists_show_more" tools:ignore="MissingTranslation">Show more</string>
     <string name="lists_start_over" tools:ignore="MissingTranslation">Start over</string>
+    <string name="lists_checkout" tools:ignore="MissingTranslation">Check out (%1$d)</string>
+    <string name="lists_undo_checkout" tools:ignore="MissingTranslation">Checked out</string>
     <string name="lists_clear_done" tools:ignore="MissingTranslation">Clear done</string>
     <string name="lists_checklist_meta" tools:ignore="MissingTranslation">%1$d of %2$d done</string>
     <string name="lists_checklist_cd" tools:ignore="MissingTranslation">reusable checklist</string>
@@ -806,7 +808,11 @@
     <string name="lists_item_delete" tools:ignore="MissingTranslation">Delete</string>
     <string name="lists_undo_item_done" tools:ignore="MissingTranslation">Item done</string>
     <string name="lists_item_check_cd" tools:ignore="MissingTranslation">Done: %1$s</string>
-    <string name="lists_item_mark_done" tools:ignore="MissingTranslation">Mark done</string>
+    <string name="lists_item_pick_cd" tools:ignore="MissingTranslation">Mark in progress: %1$s</string>
+    <string name="lists_item_unpick_cd" tools:ignore="MissingTranslation">Mark to do: %1$s</string>
+    <string name="lists_item_cd_picked" tools:ignore="MissingTranslation">in progress</string>
+    <string name="lists_item_mark_picked" tools:ignore="MissingTranslation">Mark in progress</string>
+    <string name="lists_item_mark_unpicked" tools:ignore="MissingTranslation">Mark to do</string>
     <string name="lists_item_mark_open" tools:ignore="MissingTranslation">Mark not done</string>
     <string name="lists_item_open" tools:ignore="MissingTranslation">Open item details</string>
     <string name="lists_item_cd_due" tools:ignore="MissingTranslation">due %1$s</string>
@@ -828,7 +834,11 @@
     <string name="lists_command_open_named" tools:ignore="MissingTranslation">Open list: %1$s</string>
     <string name="command_help_list" tools:ignore="MissingTranslation">Lists: :l Groceries</string>
     <string name="lists_added_to" tools:ignore="MissingTranslation">Added to %1$s</string>
+    <string name="lists_added_to_skipped" tools:ignore="MissingTranslation">Added to %1$s · already there: %2$s</string>
     <string name="lists_added_inbox" tools:ignore="MissingTranslation">Add to Inbox: %1$s</string>
+    <string name="lists_already_in" tools:ignore="MissingTranslation">Already in %1$s: %2$s</string>
+    <string name="lists_suggestion_done" tools:ignore="MissingTranslation">%1$s · Done</string>
+    <string name="lists_undo_reopened" tools:ignore="MissingTranslation">Item reopened</string>
     <string name="home_lists_line" tools:ignore="MissingTranslation">→ %1$s</string>
     <string name="home_lists_line_count" tools:ignore="MissingTranslation">→ %1$s %2$d</string>
     <plurals name="home_lists_line_count_cd" tools:ignore="MissingTranslation">

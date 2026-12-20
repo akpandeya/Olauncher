@@ -16,10 +16,22 @@ object ListsCapture {
         abstract val state: ListsState
 
         /** Items landed in a named list; the caller toasts "Added to <list>". */
-        data class Added(override val state: ListsState, val listTitle: String, val added: Int) : Outcome()
+        data class Added(
+            override val state: ListsState,
+            val listTitle: String,
+            val added: Int,
+            val existing: List<String> = emptyList(),
+        ) : Outcome()
 
         /** One plain note landed in the Inbox; the caller toasts "Add to Inbox: <text>". */
         data class Inbox(override val state: ListsState, val text: String, val added: Int) : Outcome()
+
+        /** Every title already exists on the list; the caller toasts why nothing was added. */
+        data class Exists(
+            override val state: ListsState,
+            val listTitle: String,
+            val titles: List<String>,
+        ) : Outcome()
 
         /** Nothing changed. */
         data class Unchanged(override val state: ListsState) : Outcome()
@@ -41,22 +53,27 @@ object ListsCapture {
 
     /**
      * Adds [items] to the list titled "Shopping", creating it when missing.
-     * Blank and open duplicates are skipped by [Lists.addMany]; done matches
-     * are revived and counted.
+     * Blank titles and titles that already exist in any state are skipped by
+     * [Lists.addMany]; an all-duplicate capture reports [Outcome.Exists]
+     * instead of reviving a done item behind the user's back.
      */
     fun addShopping(state: ListsState, items: List<String>, now: Long): Outcome {
         val (withList, shopping) = listFor(state, Lists.SHOPPING_TITLE)
         if (shopping == null) return Outcome.Unchanged(state)
         val result = Lists.addMany(withList, shopping.id, items, now)
-        if (result.added == 0) return Outcome.Unchanged(state)
-        return Outcome.Added(result.state, shopping.title, result.added)
+        if (result.added == 0) {
+            return if (result.existing.isEmpty()) Outcome.Unchanged(state)
+            else Outcome.Exists(state, shopping.title, result.existing)
+        }
+        return Outcome.Added(result.state, shopping.title, result.added, result.existing)
     }
 
     /**
      * A note starting with `[]` is a checklist: its parsed title picks or
      * creates the list (a blank title means the Inbox) and its items are added.
      * Every other note is one Inbox item. Both take their due day from the
-     * note's `showFrom`.
+     * note's `showFrom`, and both report existing titles instead of reviving
+     * done items.
      */
     fun saveNote(state: ListsState, text: String, dueDay: Long?, now: Long): Outcome {
         val checklist = if (text.startsWith("[]")) ListsText.parseChecklist(text) else null
@@ -65,13 +82,19 @@ object ListsCapture {
             val (withList, target) = if (title.isBlank()) state to Lists.inbox(state) else listFor(state, title)
             if (target == null) return Outcome.Unchanged(state)
             val result = Lists.addMany(withList, target.id, items, now, dueDay)
-            if (result.added == 0) return Outcome.Unchanged(state)
-            return Outcome.Added(result.state, target.title, result.added)
+            if (result.added == 0) {
+                return if (result.existing.isEmpty()) Outcome.Unchanged(state)
+                else Outcome.Exists(state, target.title, result.existing)
+            }
+            return Outcome.Added(result.state, target.title, result.added, result.existing)
         }
         val inbox = Lists.inbox(state) ?: return Outcome.Unchanged(state)
-        val added = Lists.addItem(state, inbox.id, text, now, dueDay)
-        if (added == state) return Outcome.Unchanged(state)
-        return Outcome.Inbox(added, text.trim(), 1)
+        val result = Lists.addMany(state, inbox.id, listOf(text), now, dueDay)
+        if (result.added == 0) {
+            return if (result.existing.isEmpty()) Outcome.Unchanged(state)
+            else Outcome.Exists(state, inbox.title, result.existing)
+        }
+        return Outcome.Inbox(result.state, text.trim(), 1)
     }
 
     /**

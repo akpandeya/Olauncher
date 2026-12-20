@@ -51,6 +51,21 @@ class ListsStoreTest {
     }
 
     @Test
+    fun `a picked item round trips and old files decode as not picked`() {
+        val stored = ListsState(
+            items = listOf(
+                TodoItem(id = "i-1", listId = "l-1", title = "Potato", picked = true, created = 1, updated = 2),
+            ),
+        )
+        file.writeText(ListsCodec.encode(stored))
+        assertEquals(stored, store.read())
+        val legacy = ListsCodec.decode(
+            """{"items":[{"id":"i-1","listId":"l-1","title":"Potato","created":1,"updated":2}]}""",
+        )
+        assertFalse(legacy.items.single().picked)
+    }
+
+    @Test
     fun `two updates build on each other`() {
         val withLists = store.update { Lists.seedIfEmpty(it) }
         val listId = withLists.lists.first { it.title == "Shopping" }.id

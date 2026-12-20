@@ -38,19 +38,23 @@ enum class ItemField {
     TITLE,
     NOTE,
     DONE,
+    PICKED,
     DUE,
     LIST,
     ;
 
     companion object {
-        val ALL: Set<ItemField> = setOf(TITLE, NOTE, DONE, DUE, LIST)
+        val ALL: Set<ItemField> = setOf(TITLE, NOTE, DONE, PICKED, DUE, LIST)
     }
 }
 
 /**
  * One checklist entry inside a [TodoList]. [id] is local ("i-" + UUID);
  * [serverId] is the row id on the server, null until created there.
- * [doneAt] is epoch millis of the last completion, null when open. [dueDay]
+ * [doneAt] is epoch millis of the last completion, null when open. [picked]
+ * is the in-progress state between open and done (a shopper put it in the
+ * cart but did not check out yet); it is never true on a done item, and it
+ * syncs as the server task's `percent_done`. [dueDay]
  * is a local epoch day. [dirtyFields] lists what changed since the last sync
  * ([ItemField.ALL] while never synced); [createAttempted] says a server create
  * was already tried (so a local delete must become a tombstone, not a silent
@@ -70,6 +74,7 @@ data class TodoItem(
     val labels: List<String> = emptyList(),
     val done: Boolean = false,
     val doneAt: Long? = null,
+    val picked: Boolean = false,
     val dueDay: Long? = null,
     val created: Long,
     val updated: Long,
@@ -140,6 +145,7 @@ object ListsCodec {
                     .apply {
                         i.serverId?.let { put("serverId", it) }
                         i.doneAt?.let { put("doneAt", it) }
+                        if (i.picked) put("picked", true)
                         i.dueDay?.let { put("dueDay", it) }
                         if (i.labels.isNotEmpty()) put("labels", JSONArray(i.labels))
                         put("dirtyFields", JSONArray(i.dirtyFields.map { it.name }))
@@ -206,6 +212,7 @@ object ListsCodec {
                                 labels = decodeStrings(o.optJSONArray("labels")),
                                 done = o.optBoolean("done", false),
                                 doneAt = o.optLongOrNull("doneAt"),
+                                picked = o.optBoolean("picked", false),
                                 dueDay = o.optLongOrNull("dueDay"),
                                 created = o.optLong("created", 0L),
                                 updated = o.optLong("updated", 0L),
@@ -278,14 +285,17 @@ object Lists {
     const val CHECKLIST_TITLE = "Checklists"
     private val WHITESPACE = Regex("""\s+""")
 
-    /** [addMany]'s result: the new state and how many items it actually added. */
-    data class Added(val state: ListsState, val added: Int)
+    /** [addMany]'s result: the new state, how many items it added and which titles already existed. */
+    data class Added(val state: ListsState, val added: Int, val existing: List<String> = emptyList())
 
     /** Done and total items of one list, for the checklist meta and overview lines. */
     data class ItemCounts(val done: Int, val total: Int)
 
     /** [startOver]'s result: the new state and the exact items it unticked. */
     data class StartedOver(val state: ListsState, val unticked: List<TodoItem>)
+
+    /** [checkout]'s result: the new state and the exact items it completed. */
+    data class CheckedOut(val state: ListsState, val items: List<TodoItem>)
 
     /** [addList]'s result: the new state and the created list, or null when refused. */
     data class WithList(val state: ListsState, val list: TodoList?)
@@ -294,17 +304,16 @@ object Lists {
     fun cleanTitle(text: String): String = text.trim().replace(WHITESPACE, " ").take(MAX_TITLE_CHARS).trim()
 
     /**
-     * Adds an open item, or puts back a matching done item of the same list
-     * (the same cleaned title, ignoring case; the most recently completed one
-     * when several match). Blank titles and unknown or deleted lists leave the
-     * state as it is.
+     * Adds an open item. Blank titles and unknown or deleted lists leave the
+     * state as it is. A title that already exists in the list is NOT skipped
+     * here (that is [addMany]'s job), and an existing done item is never
+     * revived: reopening is an explicit action, not a side effect of adding.
      */
     fun addItem(state: ListsState, listId: String, title: String, now: Long, dueDay: Long? = null): ListsState {
         val cleaned = cleanTitle(title)
         if (cleaned.isEmpty()) return state
         val list = state.lists.firstOrNull { it.id == listId } ?: return state
         if (list.deleted) return state
-        reviveDoneItem(state, listId, cleaned, now, dueDay)?.let { return it }
         val item = TodoItem(
             id = "i-" + UUID.randomUUID().toString(),
             listId = listId,
@@ -318,73 +327,156 @@ object Lists {
 
     /**
      * Adds several items at once. Blank titles are skipped, as are titles that
-     * equal (case-insensitively) an OPEN item — not done, not deleted — of the
-     * same list, including duplicates earlier in the batch. A title matching a
-     * done item instead revives that item, which then also counts as an open
-     * match for the rest of the batch. [dueDay] is applied to every added or
-     * revived item (used by the `:s`/`:n` capture).
+     * already exist in the list case-insensitively in ANY state — open, picked
+     * or done, including duplicates earlier in the batch; those titles are
+     * reported in [Added.existing] so the caller can say why nothing was
+     * added. Nothing is revived: a done match stays done until the user
+     * explicitly reopens it (the composer's autocomplete offers exactly that).
+     * [dueDay] is applied to every added item (used by the `:s`/`:n` capture).
      */
     fun addMany(state: ListsState, listId: String, titles: List<String>, now: Long, dueDay: Long? = null): Added {
         val list = state.lists.firstOrNull { it.id == listId }
         if (list == null || list.deleted) return Added(state, 0)
-        val openTitles = state.items
-            .filter { it.listId == listId && !it.deleted && !it.done }
+        val known = state.items
+            .filter { it.listId == listId && !it.deleted }
             .mapTo(HashSet()) { it.title.lowercase() }
+        val beforeBatch = HashSet(known)
         var updated = state
         var added = 0
+        val existing = ArrayList<String>()
         for (raw in titles) {
             val cleaned = cleanTitle(raw)
             if (cleaned.isEmpty()) continue
-            if (!openTitles.add(cleaned.lowercase())) continue
-            updated = addItem(updated, listId, raw, now, dueDay)
+            val key = cleaned.lowercase()
+            if (!known.add(key)) {
+                // A duplicate of an item that existed before the batch is
+                // reported; a repeat inside the batch is skipped silently.
+                if (key in beforeBatch && existing.none { it.equals(cleaned, ignoreCase = true) }) {
+                    existing.add(cleaned)
+                }
+                continue
+            }
+            updated = addItem(updated, listId, cleaned, now, dueDay)
             added++
         }
-        return Added(updated, added)
+        return Added(updated, added, existing)
     }
 
     /**
-     * Puts the most recently completed not-deleted item of [listId] whose
-     * cleaned title matches [cleaned] back on the list. A given [dueDay] is
-     * applied as well; note, labels and server identity are untouched.
+     * Marks [itemId] in progress ("picked"): it stays open but is shown apart
+     * from the untouched items and can be checked out. A done, deleted,
+     * unknown or already picked item is left alone.
      */
-    private fun reviveDoneItem(
-        state: ListsState,
-        listId: String,
-        cleaned: String,
-        now: Long,
-        dueDay: Long?,
-    ): ListsState? {
-        val match = state.items.asSequence()
-            .filter { item ->
-                item.listId == listId && !item.deleted && item.done &&
-                    cleanTitle(item.title).equals(cleaned, ignoreCase = true)
-            }
-            .maxByOrNull { it.doneAt ?: Long.MIN_VALUE } ?: return null
-        val index = state.items.indexOfFirst { it.id == match.id }
-        var fields = dirtyFor(match, ItemField.DONE)
-        if (dueDay != null) fields = dirtyFor(match.copy(dirtyFields = fields), ItemField.DUE)
-        val revived = match.copy(
-            done = false,
-            doneAt = null,
-            dueDay = dueDay ?: match.dueDay,
+    fun pickItem(state: ListsState, itemId: String, now: Long): ListsState =
+        setPicked(state, itemId, picked = true, now)
+
+    /**
+     * Returns a picked item to plain open. A done, deleted, unknown or not
+     * picked item is left alone.
+     */
+    fun unpickItem(state: ListsState, itemId: String, now: Long): ListsState =
+        setPicked(state, itemId, picked = false, now)
+
+    private fun setPicked(state: ListsState, itemId: String, picked: Boolean, now: Long): ListsState {
+        val index = state.items.indexOfFirst { it.id == itemId }
+        if (index < 0) return state
+        val item = state.items[index]
+        if (item.deleted || item.done || item.picked == picked) return state
+        val updated = item.copy(
+            picked = picked,
             updated = now,
-            dirtyFields = fields,
+            dirtyFields = dirtyFor(item, ItemField.PICKED),
         )
-        return state.copy(items = state.items.with(index, revived))
+        return state.copy(items = state.items.with(index, updated))
     }
 
-    /** Flips done: sets [TodoItem.doneAt] when completing, clears it when reopening. */
+    /**
+     * Checks out: every picked, not-deleted item of [listId] becomes done at
+     * [now]. The inverse of a checkout is reopening the items (or Undo, which
+     * restores their snapshots), so nothing is deleted. The returned items
+     * are the exact snapshot Undo must put back.
+     */
+    fun checkout(state: ListsState, listId: String, now: Long): CheckedOut {
+        var updated = state
+        val picked = state.items.filter { it.listId == listId && it.picked && !it.done && !it.deleted }
+        val checkedOut = ArrayList<TodoItem>(picked.size)
+        for (item in picked) {
+            val index = updated.items.indexOfFirst { it.id == item.id }
+            if (index < 0) continue
+            val current = updated.items[index]
+            if (current.deleted || current.done || !current.picked) continue
+            var fields = dirtyFor(current, ItemField.PICKED)
+            fields = dirtyFor(current.copy(dirtyFields = fields), ItemField.DONE)
+            checkedOut.add(current)
+            updated = updated.copy(
+                items = updated.items.with(
+                    index,
+                    current.copy(
+                        done = true,
+                        doneAt = now,
+                        picked = false,
+                        updated = now,
+                        dirtyFields = fields,
+                    ),
+                ),
+            )
+        }
+        return CheckedOut(updated, checkedOut)
+    }
+
+    /**
+     * Title suggestions for the quick-add composer: not-deleted items of
+     * [listId] whose title matches [query] (exact first, then prefix, then
+     * substring, ignoring case), one per title with an open item preferred over
+     * a done one, at most [limit]. Done suggestions let the composer offer
+     * "reopen this" instead of silently reviving a duplicate.
+     */
+    fun suggestions(state: ListsState, listId: String, query: String, limit: Int = 3): List<TodoItem> {
+        val cleaned = cleanTitle(query)
+        if (cleaned.isEmpty()) return emptyList()
+        val q = cleaned.lowercase()
+        val best = LinkedHashMap<String, Pair<Int, TodoItem>>()
+        for (item in state.items) {
+            if (item.listId != listId || item.deleted) continue
+            val title = item.title.lowercase()
+            val rank = when {
+                title == q -> 0
+                title.startsWith(q) -> 1
+                title.contains(q) -> 2
+                else -> continue
+            }
+            val prior = best[title]
+            if (prior == null || rank < prior.first ||
+                (rank == prior.first && prior.second.done && !item.done)
+            ) {
+                best[title] = rank to item
+            }
+        }
+        return best.values
+            .sortedWith(compareBy({ it.first }, { if (it.second.done) 1 else 0 }, { it.second.created }))
+            .take(limit)
+            .map { it.second }
+    }
+
+    /**
+     * Flips done: sets [TodoItem.doneAt] when completing, clears it when
+     * reopening. Completing a picked item clears the pick too (it is checked
+     * out); reopening never picks it again.
+     */
     fun toggleDone(state: ListsState, itemId: String, now: Long): ListsState {
         val index = state.items.indexOfFirst { it.id == itemId }
         if (index < 0) return state
         val item = state.items[index]
         if (item.deleted) return state
         val done = !item.done
+        var fields = dirtyFor(item, ItemField.DONE)
+        if (done && item.picked) fields = dirtyFor(item.copy(dirtyFields = fields), ItemField.PICKED)
         val updated = item.copy(
             done = done,
             doneAt = if (done) now else null,
+            picked = if (done) false else item.picked,
             updated = now,
-            dirtyFields = dirtyFor(item, ItemField.DONE),
+            dirtyFields = fields,
         )
         return state.copy(items = state.items.with(index, updated))
     }
@@ -525,6 +617,7 @@ object Lists {
             if (item.title != current.title) add(ItemField.TITLE)
             if (item.note != current.note) add(ItemField.NOTE)
             if (item.done != current.done) add(ItemField.DONE)
+            if (item.picked != current.picked) add(ItemField.PICKED)
             if (item.dueDay != current.dueDay) add(ItemField.DUE)
             if (item.listId != current.listId) add(ItemField.LIST)
         }
@@ -540,26 +633,31 @@ object Lists {
     }
 
     /**
-     * Unticks every done, not-deleted item of [listId] and marks DONE dirty so
-     * each reopen reaches the server. Nothing is deleted. The returned items
-     * are the exact snapshot Undo must put back.
+     * Resets every done or picked, not-deleted item of [listId] to plain open
+     * and marks the changed fields dirty so each reset reaches the server.
+     * Nothing is deleted. The returned items are the exact snapshot Undo must
+     * put back.
      */
     fun startOver(state: ListsState, listId: String, now: Long): StartedOver {
-        val unticked = allItems(state, listId).filter { it.done }
+        val unticked = allItems(state, listId).filter { it.done || it.picked }
         var updated = state
         for (item in unticked) {
             val index = updated.items.indexOfFirst { it.id == item.id }
             if (index < 0) continue
             val current = updated.items[index]
-            if (current.deleted || !current.done) continue
+            if (current.deleted || (!current.done && !current.picked)) continue
+            var fields = current.dirtyFields
+            if (current.done) fields = dirtyFor(current.copy(dirtyFields = fields), ItemField.DONE)
+            if (current.picked) fields = dirtyFor(current.copy(dirtyFields = fields), ItemField.PICKED)
             updated = updated.copy(
                 items = updated.items.with(
                     index,
                     current.copy(
                         done = false,
                         doneAt = null,
+                        picked = false,
                         updated = now,
-                        dirtyFields = dirtyFor(current, ItemField.DONE),
+                        dirtyFields = fields,
                     ),
                 ),
             )
@@ -569,20 +667,29 @@ object Lists {
 
     /**
      * Puts back exactly the items [unticked] from [startOver], each with its
-     * ORIGINAL doneAt. An item since ticked again, deleted or moved out of its
-     * list is left alone. The reopen is marked DONE dirty so Undo syncs too.
+     * ORIGINAL doneAt and pick. An item since ticked, picked, deleted or moved
+     * out of its list is left alone. The changed fields are marked dirty so
+     * Undo syncs too.
      */
     fun undoStartOver(state: ListsState, unticked: List<TodoItem>, now: Long): ListsState {
         val originals = unticked.associateBy { it.id }
         return state.copy(
             items = state.items.map { current ->
                 val original = originals[current.id] ?: return@map current
-                if (current.deleted || current.done || current.listId != original.listId) return@map current
+                if (current.deleted || current.done || current.picked || current.listId != original.listId) {
+                    return@map current
+                }
+                var fields = current.dirtyFields
+                if (current.done != original.done) fields = dirtyFor(current.copy(dirtyFields = fields), ItemField.DONE)
+                if (current.picked != original.picked) {
+                    fields = dirtyFor(current.copy(dirtyFields = fields), ItemField.PICKED)
+                }
                 current.copy(
-                    done = true,
+                    done = original.done,
                     doneAt = original.doneAt,
+                    picked = original.picked,
                     updated = now,
-                    dirtyFields = dirtyFor(current, ItemField.DONE),
+                    dirtyFields = fields,
                 )
             },
         )
@@ -741,19 +848,26 @@ object Lists {
     }
 
     /**
-     * The items a list screen shows: not deleted, open items first ordered by
-     * creation time ascending, then done items by completion time descending.
+     * The items a list screen shows: not deleted, untouched open items first
+     * by creation time ascending, then picked (in-progress) items by creation
+     * time ascending, then done items by completion time descending.
      */
     fun visibleItems(state: ListsState, listId: String): List<TodoItem> {
         val items = state.items.filter { it.listId == listId && !it.deleted }
-        val open = items.filter { !it.done }.sortedBy { it.created }
+        val open = items.filter { !it.done && !it.picked }.sortedBy { it.created }
+        val picked = items.filter { !it.done && it.picked }.sortedBy { it.created }
         val done = items.filter { it.done }.sortedByDescending { it.doneAt ?: Long.MIN_VALUE }
-        return open + done
+        return open + picked + done
     }
 
     /** How many not-deleted items of the list are still open. */
     fun openCount(state: ListsState, listId: String): Int {
         return state.items.count { it.listId == listId && !it.deleted && !it.done }
+    }
+
+    /** How many not-deleted items of the list are picked (in progress). */
+    fun pickedCount(state: ListsState, listId: String): Int {
+        return state.items.count { it.listId == listId && !it.deleted && !it.done && it.picked }
     }
 
     /** Every not-deleted item of a list, in creation order regardless of done. */

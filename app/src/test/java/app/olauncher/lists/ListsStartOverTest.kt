@@ -21,6 +21,7 @@ class ListsStartOverTest {
         created: Long,
         done: Boolean = false,
         doneAt: Long? = null,
+        picked: Boolean = false,
         serverId: Long = 500L + created,
         deleted: Boolean = false,
         dirty: Set<ItemField> = emptySet(),
@@ -33,6 +34,7 @@ class ListsStartOverTest {
         updated = created,
         done = done,
         doneAt = doneAt,
+        picked = picked,
         deleted = deleted,
         dirtyFields = dirty,
     )
@@ -111,6 +113,19 @@ class ListsStartOverTest {
         assertNull(tombstone.doneAt)
         assertTrue(undone.items.first { it.id == "i-first" }.let { it.done && it.doneAt == 777L })
         assertFalse("a never-synced deleted row is not resurrected", undone.items.any { it.id == "i-unsynced" })
+    }
+
+    @Test
+    fun `start over unpicks picked items too and undo restores the pick`() {
+        val picked = item("i-picked", title = "Picked", created = 25L, picked = true, dirty = setOf(ItemField.PICKED))
+        val base = state().copy(items = state().items + picked)
+        val started = Lists.startOver(base, list.id, now)
+        assertTrue(started.unticked.any { it.id == "i-picked" })
+        val reset = started.state.items.first { it.id == "i-picked" }
+        assertFalse(reset.picked)
+        assertEquals(setOf(ItemField.PICKED), reset.dirtyFields)
+        val undone = Lists.undoStartOver(started.state, started.unticked, now + 100)
+        assertTrue(undone.items.first { it.id == "i-picked" }.picked)
     }
 
     @Test

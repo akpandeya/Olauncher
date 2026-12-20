@@ -225,6 +225,7 @@ object ListsSyncPlan {
                     labels = task.labels,
                     done = task.done,
                     doneAt = task.doneAtMillis,
+                    picked = task.picked,
                     dueDay = task.dueDay,
                     created = task.createdMillis ?: now,
                     updated = now,
@@ -331,14 +332,23 @@ object ListsSyncPlan {
     /** Local dirty fields win; every other field takes the remote task. */
     private fun merge(item: TodoItem, remote: VikunjaTask, localIdByServerId: Map<Long, String>): TodoItem {
         val targetListId = localIdByServerId[remote.projectId]
+        val done = if (ItemField.DONE in item.dirtyFields) item.done else remote.done
         return item.copy(
             title = if (ItemField.TITLE in item.dirtyFields) item.title else remote.title,
             note = if (ItemField.NOTE in item.dirtyFields) item.note else remote.description,
             // Labels are read-only: they always follow the server (never
             // pushed, never dirty), even on an item with unpushed changes.
             labels = remote.labels,
-            done = if (ItemField.DONE in item.dirtyFields) item.done else remote.done,
+            done = done,
             doneAt = if (ItemField.DONE in item.dirtyFields) item.doneAt else remote.doneAtMillis,
+            // Picked and done never coexist. A local DONE/PICKED change wins
+            // over the remote pick (a local reopen must not adopt it back),
+            // and a remote completion always clears the pick.
+            picked = !done && if (ItemField.DONE in item.dirtyFields || ItemField.PICKED in item.dirtyFields) {
+                item.picked
+            } else {
+                remote.picked
+            },
             dueDay = if (ItemField.DUE in item.dirtyFields) item.dueDay else remote.dueDay,
             listId = if (ItemField.LIST in item.dirtyFields || targetListId == null) item.listId else targetListId,
             created = remote.createdMillis ?: item.created,

@@ -11,7 +11,7 @@ object ListRows {
     const val DONE_PAGE_SIZE = 20
 
     /** RecyclerView view types, in the order they appear. */
-    enum class Kind { HEADER, FILTER, OPEN_ITEM, EMPTY, DONE_HEADER, DONE_ITEM, SHOW_MORE, START_OVER }
+    enum class Kind { HEADER, FILTER, OPEN_ITEM, EMPTY, DONE_HEADER, DONE_ITEM, SHOW_MORE, START_OVER, CHECKOUT }
 
     /** Which empty message the EMPTY row shows. */
     enum class EmptyKind { NO_ITEMS, ALL_DONE }
@@ -38,12 +38,11 @@ object ListRows {
         /** The label filter chips, drawn under the header when the list has labels. */
         data class Filter(val labels: List<String>, val selectedLabel: String?) : Row()
 
-        /** One open or done item; [pendingDone] is a tick not written yet. */
+        /** One open, picked or done item. */
         data class Item(
             val item: TodoItem,
             val dueKind: DueKind,
             val unsynced: Boolean,
-            val pendingDone: Boolean = false,
         ) : Row()
 
         /** The empty state, drawn when the list has no open items. */
@@ -55,8 +54,11 @@ object ListRows {
         /** Reveals the next page of done items while expanded. */
         data class ShowMore(val remaining: Int) : Row()
 
-        /** Resets every ticked item of the whole list, not just a filtered page. */
+        /** Resets every ticked or picked item of the whole list, not just a filtered page. */
         data class StartOver(val ticked: Int) : Row()
+
+        /** Completes every picked item of the list at once; [picked] is how many. */
+        data class Checkout(val picked: Int) : Row()
     }
 
     /** What a row shows for the due chip of [item] given [today] (epoch day). */
@@ -74,22 +76,16 @@ object ListRows {
 
     /**
      * The header for [listId]: its title and the values used for the meta line.
-     * Ticks still settling count as done on a checklist, matching the rows.
      */
-    fun header(state: ListsState, listId: String, pendingDoneIds: Set<String> = emptySet()): Row.Header {
+    fun header(state: ListsState, listId: String): Row.Header {
         val list = state.lists.firstOrNull { it.id == listId && !it.deleted }
         val checklist = Lists.isChecklist(state, listId)
         val counts = Lists.itemCounts(state, listId)
-        val pendingDone = if (checklist) {
-            pendingDoneIds.count { id ->
-                state.items.any { it.id == id && it.listId == listId && !it.deleted && !it.done }
-            }
-        } else 0
         return Row.Header(
             title = list?.title.orEmpty(),
             meta = Row.Header.Meta(
                 checklist = checklist,
-                done = counts.done + pendingDone,
+                done = counts.done,
                 total = counts.total,
                 open = Lists.openCount(state, listId),
                 ownerName = list?.ownerName.orEmpty(),
@@ -123,18 +119,18 @@ object ListRows {
     }
 
     /**
-     * The rows for [listId]: header, optional label chips, open items, an empty
-     * row when nothing is open, then the Done header and — when [doneExpanded] —
-     * the first [doneLimit] done items followed by a "Show more" row if more
-     * remain. When [selectedLabel] matches a chip, only items with that label
-     * are shown and the Done count follows the filter.
+     * The rows for [listId]: header, optional label chips, untouched open
+     * items, picked (in progress) items, a Check out row when anything is
+     * picked, an empty row when nothing is open, then the Done header and —
+     * when [doneExpanded] — the first [doneLimit] done items followed by a
+     * "Show more" row if more remain. When [selectedLabel] matches a chip, only
+     * items with that label are shown and the Done count follows the filter.
      *
      * A checklist instead shows every item in creation order, done ones in
      * place and struck through: no Done header, no "all done" row and no
-     * "Show more". A Start over row follows the items once any item is ticked.
-     * The label filter still applies to the item rows, never to Start over.
-     * Ticks in [pendingDoneIds] are drawn on their item rows and counted as
-     * done in a checklist header, but do not change the stored items.
+     * "Show more". A Check out row and a Start over row follow the items once
+     * something is picked or ticked. The label filter still applies to the item
+     * rows, never to those action rows.
      */
     fun build(
         state: ListsState,
@@ -143,7 +139,6 @@ object ListRows {
         doneExpanded: Boolean = false,
         doneLimit: Int = DONE_PAGE_SIZE,
         selectedLabel: String? = null,
-        pendingDoneIds: Set<String> = emptySet(),
     ): List<Row> {
         val chips = labelChips(state, listId)
         val selected = selectedLabel(chips, selectedLabel)
@@ -155,12 +150,14 @@ object ListRows {
                 items.filter { item -> item.labels.any { it.equals(selected, ignoreCase = true) } }
             }
             val rows = ArrayList<Row>()
-            rows.add(header(state, listId, pendingDoneIds))
+            rows.add(header(state, listId))
             if (chips.isNotEmpty()) rows.add(Row.Filter(chips, selected))
             if (shown.isEmpty()) rows.add(Row.Empty(EmptyKind.NO_ITEMS))
-            else shown.forEach { rows.add(itemRow(it, today, pendingDoneIds)) }
-            val ticked = items.count { it.done }
-            if (ticked > 0) rows.add(Row.StartOver(ticked))
+            else shown.forEach { rows.add(itemRow(it, today)) }
+            val picked = items.count { it.picked }
+            if (picked > 0) rows.add(Row.Checkout(picked))
+            val reset = items.count { it.done || it.picked }
+            if (reset > 0) rows.add(Row.StartOver(reset))
             return rows
         }
         val visible = Lists.visibleItems(state, listId)
@@ -169,21 +166,27 @@ object ListRows {
         } else {
             visible.filter { item -> item.labels.any { it.equals(selected, ignoreCase = true) } }
         }
-        val open = matching.filter { !it.done }
+        val open = matching.filter { !it.done && !it.picked }
+        val picked = matching.filter { !it.done && it.picked }
         val done = matching.filter { it.done }
         val rows = ArrayList<Row>()
-        rows.add(header(state, listId, pendingDoneIds))
+        rows.add(header(state, listId))
         if (chips.isNotEmpty()) rows.add(Row.Filter(chips, selected))
-        if (open.isEmpty()) {
+        if (open.isEmpty() && picked.isEmpty()) {
             rows.add(Row.Empty(if (matching.isEmpty()) EmptyKind.NO_ITEMS else EmptyKind.ALL_DONE))
         } else {
-            open.forEach { rows.add(itemRow(it, today, pendingDoneIds)) }
+            open.forEach { rows.add(itemRow(it, today)) }
+            picked.forEach { rows.add(itemRow(it, today)) }
         }
+        // Checkout is a list-wide action, like Start over: its count ignores
+        // the label filter and it shows whenever anything is picked.
+        val pickedTotal = Lists.pickedCount(state, listId)
+        if (pickedTotal > 0) rows.add(Row.Checkout(pickedTotal))
         if (done.isNotEmpty()) {
             rows.add(Row.DoneHeader(done.size, doneExpanded, clearAllowed = selected == null))
             if (doneExpanded) {
                 val page = done.take(doneLimit.coerceAtLeast(0))
-                page.forEach { rows.add(itemRow(it, today, pendingDoneIds)) }
+                page.forEach { rows.add(itemRow(it, today)) }
                 val remaining = done.size - page.size
                 if (remaining > 0) rows.add(Row.ShowMore(remaining))
             }
@@ -191,10 +194,9 @@ object ListRows {
         return rows
     }
 
-    private fun itemRow(item: TodoItem, today: Long, pendingDoneIds: Set<String>): Row.Item = Row.Item(
+    private fun itemRow(item: TodoItem, today: Long): Row.Item = Row.Item(
         item,
         dueKind(item, today),
         isUnsynced(item),
-        item.id in pendingDoneIds,
     )
 }

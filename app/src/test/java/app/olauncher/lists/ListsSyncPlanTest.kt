@@ -175,6 +175,66 @@ class ListsSyncPlanTest {
     }
 
     @Test
+    fun `a pull takes the remote picked state unless PICKED is locally dirty`() {
+        val errands = list("l-errands", "Errands", serverId = 7)
+        val state = ListsState(
+            lists = listOf(errands, list("l-inbox", "Inbox", isInbox = true)),
+            items = listOf(
+                item("i-clean", "l-errands", "Potato", serverId = 5, dirty = emptySet(), created = 100, updated = 100),
+                item(
+                    "i-dirty", "l-errands", "Onion", serverId = 6, picked = true,
+                    dirty = setOf(ItemField.PICKED), created = 100, updated = 200,
+                ),
+            ),
+        )
+        val remote = listOf(
+            task(5, 7, "Potato", percentDone = 0.5),
+            task(6, 7, "Onion", percentDone = 0.0),
+            task(8, 7, "Carrots", percentDone = 0.5),
+        )
+        val pulled = ListsSyncPlan.applyPull(state, listOf(project(7, "Errands")), remote, true, me, now)
+        assertTrue(pulled.items.first { it.id == "i-clean" }.picked)
+        assertTrue("the local pick was not pushed yet, so it stays", pulled.items.first { it.id == "i-dirty" }.picked)
+        assertTrue("a new remote task arrives picked", pulled.items.first { it.title == "Carrots" }.picked)
+    }
+
+    @Test
+    fun `a remote completion clears a locally picked item`() {
+        val errands = list("l-errands", "Errands", serverId = 7)
+        val state = ListsState(
+            lists = listOf(errands, list("l-inbox", "Inbox", isInbox = true)),
+            items = listOf(
+                item(
+                    "i-1", "l-errands", "Potato", serverId = 5, picked = true,
+                    dirty = setOf(ItemField.PICKED), created = 100, updated = 200,
+                ),
+            ),
+        )
+        val remote = listOf(task(5, 7, "Potato", done = true, doneAtMillis = 900))
+        val pulled = ListsSyncPlan.applyPull(state, listOf(project(7, "Errands")), remote, true, me, now)
+        val item = pulled.items.single()
+        assertTrue(item.done)
+        assertFalse("picked and done never coexist", item.picked)
+    }
+
+    @Test
+    fun `a local reopen is not turned back into picked by the pull`() {
+        val errands = list("l-errands", "Errands", serverId = 7)
+        val state = ListsState(
+            lists = listOf(errands, list("l-inbox", "Inbox", isInbox = true)),
+            items = listOf(
+                item(
+                    "i-1", "l-errands", "Potato", serverId = 5, done = false, picked = false,
+                    dirty = setOf(ItemField.DONE), created = 100, updated = 200,
+                ),
+            ),
+        )
+        val remote = listOf(task(5, 7, "Potato", percentDone = 0.5))
+        val pulled = ListsSyncPlan.applyPull(state, listOf(project(7, "Errands")), remote, true, me, now)
+        assertFalse("a local reopen wins over the remote pick", pulled.items.single().picked)
+    }
+
+    @Test
     fun `a clean item follows its remote task into the mapped local list`() {
         val errands = list("l-errands", "Errands", serverId = 7)
         val work = list("l-work", "Work", serverId = 8)
@@ -566,6 +626,7 @@ class ListsSyncPlanTest {
         note: String = "",
         done: Boolean = false,
         doneAt: Long? = null,
+        picked: Boolean = false,
         dueDay: Long? = null,
         created: Long = 0L,
         updated: Long = 0L,
@@ -580,6 +641,7 @@ class ListsSyncPlanTest {
         note = note,
         done = done,
         doneAt = doneAt,
+        picked = picked,
         dueDay = dueDay,
         created = created,
         updated = updated,
@@ -609,6 +671,7 @@ class ListsSyncPlanTest {
         dueDay: Long? = null,
         createdMillis: Long? = 100L,
         updatedRaw: String = "u$id",
+        percentDone: Double = 0.0,
     ) = VikunjaTask(
         id = id,
         projectId = projectId,
@@ -622,5 +685,6 @@ class ListsSyncPlanTest {
         createdMillis = createdMillis,
         updatedMillis = 100L,
         updatedRaw = updatedRaw,
+        percentDone = percentDone,
     )
 }

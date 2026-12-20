@@ -84,11 +84,13 @@ class ChecklistRowsTest {
         assertEquals(3, before.meta.total)
         assertEquals(before, ListRows.header(current, checklist.id))
 
-        val pending = ListRows.build(current, checklist.id, today = 80L, pendingDoneIds = setOf("i-c"))
-        val pendingHeader = pending.first() as ListRows.Row.Header
-        assertEquals(3, pendingHeader.meta.done)
-        assertTrue((pending.filterIsInstance<ListRows.Row.Item>().single { it.item.id == "i-c" }).pendingDone)
-        assertTrue(before.meta != pendingHeader.meta)
+        val picked = ListRows.build(
+            current.copy(items = current.items.map { if (it.id == "i-c") it.copy(picked = true) else it }),
+            checklist.id,
+            today = 80L,
+        )
+        assertEquals(1, picked.filterIsInstance<ListRows.Row.Checkout>().single().picked)
+        assertEquals(3, picked.filterIsInstance<ListRows.Row.StartOver>().single().ticked)
 
         val restarted = ListRows.build(
             Lists.startOver(current, checklist.id, 1000L).state,

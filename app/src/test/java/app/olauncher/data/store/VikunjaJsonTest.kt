@@ -200,6 +200,24 @@ class VikunjaJsonTest {
         assertNull(VikunjaJson.parseUser("""{"id":3,"username":" "}"""))
     }
 
+    @Test
+    fun `parseTask reads percent_done as picked progress`() {
+        val open = VikunjaJson.parseTask(
+            """{"id":5,"project_id":7,"title":"Potato","done":false,"due_date":"0001-01-01T00:00:00Z","percent_done":0.5}""",
+        )!!
+        assertEquals(0.5, open.percentDone, 0.0)
+        assertTrue(open.picked)
+        val done = VikunjaJson.parseTask(
+            """{"id":5,"project_id":7,"title":"Potato","done":true,"due_date":"0001-01-01T00:00:00Z","percent_done":1}""",
+        )!!
+        assertFalse("a done task is never picked", done.picked)
+        val plain = VikunjaJson.parseTask(
+            """{"id":5,"project_id":7,"title":"Potato","done":false,"due_date":"0001-01-01T00:00:00Z"}""",
+        )!!
+        assertEquals(0.0, plain.percentDone, 0.0)
+        assertFalse(plain.picked)
+    }
+
     // ---- mergeFields: POST /tasks/{id} is not partial ----
 
     @Test
@@ -270,6 +288,43 @@ class VikunjaJsonTest {
 
         // A list move without a resolvable project id must fail, not silently keep the old list.
         assertNull(VikunjaJson.mergeFields(server, item, setOf(ItemField.LIST), ZONE, projectId = null))
+    }
+
+    @Test
+    fun `mergeFields carries the picked state as percent_done`() {
+        val server = fixtureBody("task-read-one.json")
+        fun item(picked: Boolean, done: Boolean = false) = TodoItem(
+            id = "i-1",
+            listId = "l-1",
+            serverId = 1,
+            title = "Buy oat milk",
+            done = done,
+            picked = picked,
+            created = 1,
+            updated = 2,
+            dirtyFields = setOf(ItemField.PICKED),
+        )
+        val picked = JSONObject(VikunjaJson.mergeFields(server, item(picked = true), setOf(ItemField.PICKED), ZONE)!!)
+        assertEquals(VikunjaJson.PICKED_PERCENT, picked.getDouble("percent_done"), 0.0)
+        val unpicked = JSONObject(VikunjaJson.mergeFields(server, item(picked = false), setOf(ItemField.PICKED), ZONE)!!)
+        assertEquals(0.0, unpicked.getDouble("percent_done"), 0.0)
+        // A checkout (DONE dirty, no PICKED) also leaves no progress behind.
+        val checkedOut = JSONObject(
+            VikunjaJson.mergeFields(server, item(picked = false, done = true), setOf(ItemField.DONE), ZONE)!!,
+        )
+        assertEquals(0.0, checkedOut.getDouble("percent_done"), 0.0)
+        // Reopening a done item must clear leftover progress, or the next
+        // pull would read it back as picked.
+        val reopened = JSONObject(
+            VikunjaJson.mergeFields(server, item(picked = false, done = false), setOf(ItemField.DONE), ZONE)!!,
+        )
+        assertEquals(0.0, reopened.getDouble("percent_done"), 0.0)
+        // Any other field edit keeps the server's progress.
+        val withProgress = JSONObject(server).put("percent_done", 0.4).toString()
+        val titleOnly = JSONObject(
+            VikunjaJson.mergeFields(withProgress, item(picked = true), setOf(ItemField.TITLE), ZONE)!!,
+        )
+        assertEquals(0.4, titleOnly.getDouble("percent_done"), 0.0)
     }
 
     @Test

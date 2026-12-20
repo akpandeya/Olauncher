@@ -23,7 +23,14 @@ interface ListsSyncApi {
     suspend fun tasks(token: String, filter: String): VResult
 
     suspend fun getTask(token: String, id: Long): VResult
-    suspend fun createTask(token: String, projectId: Long, title: String, description: String, dueDay: Long?): VResult
+    suspend fun createTask(
+        token: String,
+        projectId: Long,
+        title: String,
+        description: String,
+        dueDay: Long?,
+        percentDone: Double = 0.0,
+    ): VResult
     suspend fun updateTask(token: String, id: Long, bodyJson: String): VResult
     suspend fun deleteTask(token: String, id: Long): VResult
 }
@@ -423,7 +430,16 @@ class ListsSyncRunner(
                 }
             })
         }
-        return when (val r = api.createTask(token, projectId, item.title, item.note, item.dueDay)) {
+        return when (
+            val r = api.createTask(
+                token,
+                projectId,
+                item.title,
+                item.note,
+                item.dueDay,
+                if (item.picked) VikunjaJson.PICKED_PERCENT else 0.0,
+            )
+        ) {
             is VResult.Ok -> {
                 val task = r.body?.let { VikunjaJson.parseTask(it, zone) }
                 if (task == null || task.id <= 0) {

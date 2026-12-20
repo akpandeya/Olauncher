@@ -15,6 +15,7 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import app.olauncher.R
+import app.olauncher.databinding.ItemListCheckoutBinding
 import app.olauncher.databinding.ItemListDetailHeaderBinding
 import app.olauncher.databinding.ItemListDoneHeaderBinding
 import app.olauncher.databinding.ItemListEmptyBinding
@@ -42,6 +43,7 @@ interface DetailHost {
     fun onDoneToggle()
     fun onShowMore()
     fun onStartOver()
+    fun onCheckout()
     fun onFilterClick(label: String?)
     fun onClearDone(anchor: View)
 }
@@ -57,6 +59,7 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
         is ListRows.Row.Item -> if (row.item.done) VIEW_DONE_ITEM else VIEW_OPEN_ITEM
         is ListRows.Row.ShowMore -> VIEW_SHOW_MORE
         is ListRows.Row.StartOver -> VIEW_START_OVER
+        is ListRows.Row.Checkout -> VIEW_CHECKOUT
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
@@ -68,6 +71,7 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
             VIEW_DONE_HEADER -> DoneHeaderHolder(ItemListDoneHeaderBinding.inflate(inflater, parent, false), host)
             VIEW_SHOW_MORE -> ShowMoreHolder(ItemListShowMoreBinding.inflate(inflater, parent, false), host)
             VIEW_START_OVER -> StartOverHolder(ItemListStartOverBinding.inflate(inflater, parent, false), host)
+            VIEW_CHECKOUT -> CheckoutHolder(ItemListCheckoutBinding.inflate(inflater, parent, false), host)
             else -> ItemHolder(ItemListItemBinding.inflate(inflater, parent, false), host)
         }
     }
@@ -81,6 +85,7 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
             is ListRows.Row.Item -> (holder as ItemHolder).bind(row)
             is ListRows.Row.ShowMore -> Unit // the button is wired once in the holder
             is ListRows.Row.StartOver -> Unit // the button is wired once in the holder
+            is ListRows.Row.Checkout -> (holder as CheckoutHolder).bind(row)
         }
     }
 
@@ -202,6 +207,20 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
         }
     }
 
+    private class CheckoutHolder(
+        private val binding: ItemListCheckoutBinding,
+        host: DetailHost,
+    ) : RecyclerView.ViewHolder(binding.root) {
+
+        init {
+            binding.btnCheckout.setOnClickListener { host.onCheckout() }
+        }
+
+        fun bind(row: ListRows.Row.Checkout) {
+            binding.btnCheckout.text = binding.root.context.getString(R.string.lists_checkout, row.picked)
+        }
+    }
+
     private class ItemHolder(
         private val binding: ItemListItemBinding,
         private val host: DetailHost,
@@ -221,7 +240,7 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
         fun bind(row: ListRows.Row.Item) {
             val context = binding.root.context
             val item = row.item
-            val done = item.done || row.pendingDone
+            val done = item.done
             boundItem = item
             binding.tvItemTitle.text = item.title
             binding.tvItemNote.text = item.note
@@ -234,7 +253,17 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
                 binding.tvItemLabels.text = labels.joinToString(" · ")
             }
             binding.cbDone.isChecked = done
-            binding.cbDone.contentDescription = context.getString(R.string.lists_item_check_cd, item.title)
+            binding.cbDone.setBackgroundResource(
+                if (item.picked && !done) R.drawable.list_check_picked else R.drawable.list_check,
+            )
+            binding.cbDone.contentDescription = context.getString(
+                when {
+                    done -> R.string.lists_item_check_cd
+                    item.picked -> R.string.lists_item_unpick_cd
+                    else -> R.string.lists_item_pick_cd
+                },
+                item.title,
+            )
             binding.cbDone.setOnClickListener { host.onCheckClick(item) }
             binding.tvItemTitle.paintFlags = if (done) {
                 binding.tvItemTitle.paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
@@ -245,7 +274,7 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
             if (!SystemMotion.isAnimationsEnabled(context)) binding.cbDone.jumpDrawablesToCurrentState()
             binding.ivUnsynced.visibility = if (row.unsynced) View.VISIBLE else View.GONE
             bindDue(row)
-            bindAccessibility(row, done)
+            bindAccessibility(row)
         }
 
         private fun bindDue(row: ListRows.Row.Item) {
@@ -288,12 +317,13 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
             )
         }
 
-        private fun bindAccessibility(row: ListRows.Row.Item, done: Boolean) {
+        private fun bindAccessibility(row: ListRows.Row.Item) {
             val context = binding.root.context
             val item = row.item
             val parts = ArrayList<String>()
             parts.add(item.title)
             if (item.note.isNotBlank()) parts.add(item.note)
+            if (item.picked && !item.done) parts.add(context.getString(R.string.lists_item_cd_picked))
             when (row.dueKind) {
                 ListRows.DueKind.TODAY -> parts.add(context.getString(R.string.lists_item_cd_due, context.getString(R.string.lists_due_today)))
                 ListRows.DueKind.OVERDUE -> {
@@ -312,7 +342,11 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
             }
             binding.itemRow.contentDescription = parts.joinToString(", ")
             val label = context.getString(
-                if (done) R.string.lists_item_mark_open else R.string.lists_item_mark_done,
+                when {
+                    item.done -> R.string.lists_item_mark_open
+                    item.picked -> R.string.lists_item_mark_unpicked
+                    else -> R.string.lists_item_mark_picked
+                },
             )
             ViewCompat.replaceAccessibilityAction(
                 binding.itemRow,
@@ -354,6 +388,7 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
             old is ListRows.Row.Item && new is ListRows.Row.Item -> old.item.id == new.item.id
             old is ListRows.Row.ShowMore && new is ListRows.Row.ShowMore -> true
             old is ListRows.Row.StartOver && new is ListRows.Row.StartOver -> true
+            old is ListRows.Row.Checkout && new is ListRows.Row.Checkout -> true
             else -> false
         }
 
@@ -369,5 +404,6 @@ class ListDetailAdapter(private val host: DetailHost) : ListAdapter<ListRows.Row
         const val VIEW_FILTER = 5
         const val VIEW_SHOW_MORE = 6
         const val VIEW_START_OVER = 7
+        const val VIEW_CHECKOUT = 8
     }
 }

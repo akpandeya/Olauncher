@@ -401,8 +401,21 @@ internal fun AppDrawerFragment.handleListsCapture(action: AppModel.Result.Action
             ListsSync.requestSoon(context)
         }
         val toast = when (val applied = outcome) {
-            is ListsCapture.Outcome.Added -> context.getString(R.string.lists_added_to, applied.listTitle)
+        is ListsCapture.Outcome.Added -> if (applied.existing.isEmpty()) {
+            context.getString(R.string.lists_added_to, applied.listTitle)
+        } else {
+            context.getString(
+                R.string.lists_added_to_skipped,
+                applied.listTitle,
+                applied.existing.joinToString(", "),
+            )
+        }
             is ListsCapture.Outcome.Inbox -> context.getString(R.string.lists_added_inbox, applied.text)
+            is ListsCapture.Outcome.Exists -> context.getString(
+                R.string.lists_already_in,
+                applied.listTitle,
+                applied.titles.joinToString(", "),
+            )
             else -> null
         }
         if (toast != null) {

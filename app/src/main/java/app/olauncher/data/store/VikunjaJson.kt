@@ -35,7 +35,9 @@ data class VikunjaProject(
  * maps to null. [dueDay] is a local epoch day ([TodoItem.dueDay] matches);
  * [labels] are the label titles in server order ([TodoItem.labels] matches);
  * [createdMillis] and [updatedMillis] are epoch millis, [updatedRaw] the
- * server's opaque `updated` string for conflict checks.
+ * server's opaque `updated` string for conflict checks. [percentDone] is the
+ * server's progress fraction (0–1); a positive value on an open task is the
+ * "picked" (in progress) state.
  */
 data class VikunjaTask(
     val id: Long,
@@ -50,7 +52,11 @@ data class VikunjaTask(
     val createdMillis: Long?,
     val updatedMillis: Long?,
     val updatedRaw: String,
-)
+    val percentDone: Double = 0.0,
+) {
+    /** The in-progress state: some progress recorded but not done. */
+    val picked: Boolean get() = !done && percentDone > 0.0
+}
 
 /** The signed-in user (`GET /api/v1/user`). */
 data class VikunjaUser(
@@ -75,6 +81,9 @@ object VikunjaJson {
 
     /** The server's sentinel for "no timestamp". */
     const val ZERO_TIME = "0001-01-01T00:00:00Z"
+
+    /** The `percent_done` written for a picked (in progress) item. */
+    const val PICKED_PERCENT = 0.5
 
     /**
      * Parses a project list body; null when the body is not a project array.
@@ -162,6 +171,7 @@ object VikunjaJson {
             createdMillis = createdMillis,
             updatedMillis = updatedMillis,
             updatedRaw = updatedRaw,
+            percentDone = obj.optDouble("percent_done", 0.0),
         )
     }
 
@@ -235,8 +245,11 @@ object VikunjaJson {
      * (the server row id of the item's list), passed by the caller.
      *
      * The server's `done_at`, `priority` and everything else stay untouched:
-     * the server sets `done_at` itself when `done` flips. A null due day is
-     * written as the server's zero-date sentinel. Returns null — never a
+     * the server sets `done_at` itself when `done` flips. `percent_done` is
+     * the exception that follows the local state: a dirty [ItemField.PICKED]
+     * or [ItemField.DONE] writes it (half when picked, 0 otherwise, so a
+     * reopen clears leftover progress). A null due day is written as the
+     * server's zero-date sentinel. Returns null — never a
      * silently wrong update — when the server body is not the item's own task
      * object (`id` must match [TodoItem.serverId]) with all of
      * [MERGE_REQUIRED_FIELDS] present, or when a dirty [ItemField.LIST] move
@@ -256,6 +269,13 @@ object VikunjaJson {
         if (ItemField.TITLE in dirtyFields) server.put("title", item.title)
         if (ItemField.NOTE in dirtyFields) server.put("description", item.note)
         if (ItemField.DONE in dirtyFields) server.put("done", item.done)
+        // The picked state is carried by the server's progress fraction: a
+        // pick writes half, an unpick, a completion AND a reopen all write 0
+        // (a reopen must clear leftover progress, or the next pull would read
+        // it back as picked). Any other field edit keeps the server's value.
+        if (ItemField.PICKED in dirtyFields || ItemField.DONE in dirtyFields) {
+            server.put("percent_done", if (item.picked) PICKED_PERCENT else 0.0)
+        }
         if (ItemField.DUE in dirtyFields) {
             server.put("due_date", item.dueDay?.let { writeDueDay(it, zone) } ?: ZERO_TIME)
         }

@@ -65,42 +65,57 @@
     </LinearLayout>
 
     <!-- Pinned to the bottom. The recycler's bottom margin follows this row's
-         height, so no row is drawn beneath it. -->
+         height, so no row is drawn beneath it. The suggestion strip sits above
+         the input row and only appears while the typed text matches items. -->
     <LinearLayout
         android:id="@+id/composer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
+        android:orientation="vertical"
         android:paddingHorizontal="@dimen/list_composer_margin"
         android:paddingTop="8dp">
 
-        <EditText
-            android:id="@+id/etQuickAdd"
-            style="@style/ListItemTitle"
-            android:layout_width="0dp"
+        <LinearLayout
+            android:id="@+id/suggestionRow"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:background="@drawable/list_composer"
-            android:hint="@string/lists_add_item_hint"
-            android:imeOptions="actionDone|flagNoExtractUi"
-            android:importantForAutofill="no"
-            android:inputType="textCapSentences"
-            android:maxLines="4"
-            android:minHeight="@dimen/list_composer_min_height"
-            android:paddingHorizontal="20dp"
-            android:paddingVertical="12dp"
-            android:textColorHint="?attr/primaryColorTrans80" />
+            android:orientation="horizontal"
+            android:paddingBottom="8dp"
+            android:visibility="gone" />
 
-        <ImageButton
-            android:id="@+id/btnQuickAdd"
-            android:layout_width="@dimen/list_add_button_size"
-            android:layout_height="@dimen/list_add_button_size"
-            android:layout_marginStart="8dp"
-            android:background="@drawable/list_add_button"
-            android:contentDescription="@string/lists_add_item"
-            android:scaleType="center"
-            android:src="@drawable/ic_add" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <EditText
+                android:id="@+id/etQuickAdd"
+                style="@style/ListItemTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@drawable/list_composer"
+                android:hint="@string/lists_add_item_hint"
+                android:imeOptions="actionDone|flagNoExtractUi"
+                android:importantForAutofill="no"
+                android:inputType="textCapSentences"
+                android:maxLines="4"
+                android:minHeight="@dimen/list_composer_min_height"
+                android:paddingHorizontal="20dp"
+                android:paddingVertical="12dp"
+                android:textColorHint="?attr/primaryColorTrans80" />
+
+            <ImageButton
+                android:id="@+id/btnQuickAdd"
+                android:layout_width="@dimen/list_add_button_size"
+                android:layout_height="@dimen/list_add_button_size"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/list_add_button"
+                android:contentDescription="@string/lists_add_item"
+                android:scaleType="center"
+                android:src="@drawable/ic_add" />
+        </LinearLayout>
     </LinearLayout>
 </FrameLayout>

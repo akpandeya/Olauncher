@@ -158,9 +158,10 @@ open class VikunjaApi(baseUrl: String, private val zone: ZoneId = ZoneId.systemD
 
     /**
      * Creates a task in a project (`PUT /api/v1/projects/{projectId}/tasks`,
-     * body `{title, description?, due_date?}` — the server fills everything
-     * else). [dueDay] is a local epoch day, written as local midnight in
-     * [zone] via [VikunjaJson.writeDueDay].
+     * body `{title, description?, due_date?, percent_done?}` — the server fills
+     * everything else). [dueDay] is a local epoch day, written as local
+     * midnight in [zone] via [VikunjaJson.writeDueDay]; [percentDone] is only
+     * sent when positive (a picked item).
      */
     suspend fun createTask(
         token: String,
@@ -168,10 +169,12 @@ open class VikunjaApi(baseUrl: String, private val zone: ZoneId = ZoneId.systemD
         title: String,
         description: String = "",
         dueDay: Long? = null,
+        percentDone: Double = 0.0,
     ): VResult {
         val body = JSONObject().put("title", title)
         if (description.isNotEmpty()) body.put("description", description)
         dueDay?.let { body.put("due_date", VikunjaJson.writeDueDay(it, zone)) }
+        if (percentDone > 0.0) body.put("percent_done", percentDone)
         return onIo(VResult::Network) {
             decode(callBlocking("PUT", "$PROJECTS_PATH/$projectId/tasks", body.toString(), token))
         }

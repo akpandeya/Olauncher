@@ -2,6 +2,7 @@ package app.olauncher.lists
 
 import app.olauncher.data.store.VResult
 import app.olauncher.data.store.VikunjaApi
+import app.olauncher.data.store.VikunjaJson
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -29,6 +30,7 @@ class ListsSyncRunnerTest {
         val calls = ArrayList<String>()
         val bodies = ArrayList<String>()
         val filters = ArrayList<String>()
+        val createdPercents = ArrayList<Double>()
 
         /** Runs before a result is returned, so tests can mutate the store mid-flight. */
         var onCall: ((String) -> Unit)? = null
@@ -81,8 +83,16 @@ class ListsSyncRunnerTest {
                 ?: VResult.Ok(200, taskJson(id, projectId = 7, title = "Remote title", description = "Remote note"))
         }
 
-        override suspend fun createTask(token: String, projectId: Long, title: String, description: String, dueDay: Long?): VResult {
+        override suspend fun createTask(
+            token: String,
+            projectId: Long,
+            title: String,
+            description: String,
+            dueDay: Long?,
+            percentDone: Double,
+        ): VResult {
             calls += "createTask"
+            createdPercents += percentDone
             onCall?.invoke("createTask")
             createTaskResults.removeFirstOrNull()?.let { return it }
             createTaskStanding?.let { return it }
@@ -154,6 +164,22 @@ class ListsSyncRunnerTest {
         assertTrue(store.state.failed.isEmpty())
         // Push first, pull second.
         assertTrue(api.calls.indexOfFirst { it.startsWith("createProject") } < api.calls.indexOf("user"))
+    }
+
+    @Test
+    fun `a never-synced picked item is created with half progress`() = runBlocking {
+        val seeded = Lists.seedIfEmpty(ListsState())
+        val inbox = seeded.lists.first { it.isInbox }
+        val added = Lists.addItem(seeded, inbox.id, "Potato", now)
+        val state = Lists.pickItem(added, added.items.single().id, now)
+        val store = FakeStore(state)
+        val api = FakeApi()
+        api.projectsResult = VResult.Ok(200, "[${projectJson(10, "Inbox")}, ${projectJson(11, "Shopping")}]", 1)
+        api.tasksResult =
+            VResult.Ok(200, "[${taskJson(100, 10, "Potato", percentDone = VikunjaJson.PICKED_PERCENT)}]", 1)
+        assertEquals(ListsSyncRunner.Outcome.SYNCED, runner(api, store).sync("tk_test_api_token_0001", {}, {}))
+        assertEquals(listOf(VikunjaJson.PICKED_PERCENT), api.createdPercents)
+        assertTrue("the echoed pull keeps it picked", store.state.items.single().picked)
     }
 
     @Test
@@ -714,6 +740,7 @@ class ListsSyncRunnerTest {
         description: String = "",
         done: Boolean = false,
         createdMillis: Long? = now - 1000,
+        percentDone: Double = 0.0,
     ): String {
         val json = JSONObject()
             .put("id", id)
@@ -724,6 +751,7 @@ class ListsSyncRunnerTest {
             .put("done_at", "0001-01-01T00:00:00Z")
             .put("due_date", "0001-01-01T00:00:00Z")
             .put("priority", 0)
+            .put("percent_done", percentDone)
             .put("created", isoMillis(createdMillis ?: now - 1000))
             .put("updated", "2026-12-03T10:00:00+01:00")
         return json.toString()

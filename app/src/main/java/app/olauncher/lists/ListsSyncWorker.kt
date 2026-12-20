@@ -35,7 +35,8 @@ class VikunjaApiSync(private val api: VikunjaApi) : ListsSyncApi {
         title: String,
         description: String,
         dueDay: Long?,
-    ): VResult = api.createTask(token, projectId, title, description, dueDay)
+        percentDone: Double,
+    ): VResult = api.createTask(token, projectId, title, description, dueDay, percentDone)
 
     override suspend fun updateTask(token: String, id: Long, bodyJson: String): VResult =
         api.updateTask(token, id, bodyJson)
