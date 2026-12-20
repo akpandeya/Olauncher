@@ -91,7 +91,7 @@ The Bold version of the same pack, `thumbline-bold-light.json`, is identical exc
 
 The seasonal packs show decorative dressing on the home screen — Halloween (spider web, bats,
 ghost, jack-o'-lantern), Diwali (diyas, firework bursts, lotus) and Christmas (string lights,
-Santa hat, tree, gifts, `snow` snowfall). This is **not** pack data: the JSON above stays
+Santa hat, tree, gifts, `snow` snowfall, plus the animated sleigh described below). This is **not** pack data: the JSON above stays
 colours + font + bold. Decoration is an app-side presentation choice, drawn by
 `HomeDecorView` when the pack id's family prefix (the part before the first `-`) is
 `halloween`, `diwali` or `christmas`; non-seasonal packs (Thumbline, Sage, Midnight, Rose)
@@ -115,8 +115,17 @@ rain down under gravity and bounce off the bottom light strip until they fade. A
 runs only while the Diwali dressing is animating: with animations off, on e-ink, or on
 non-Diwali packs there are no rings, embers, flares or clock rotation, and a reconfigure
 or loop restart clears every trace of it. None of this is pack data, and the
-static frame (e-ink, animations off) draws no rockets at all. The pack background colour
-itself is a
+static frame (e-ink, animations off) draws no rockets at all.
+Christmas runs on the same loop and clock: while animations are on, a sleigh (Santa,
+reindeer and sleigh, from the bundled `christmas_sleigh` vector art, mirrored when flying
+right to left) crosses the sky every 11s, or on a double-tap when the gesture is unset (or
+"Fireworks" is the double-tap action). Passing the tree flashes the star and springs the
+gift lids open with confetti, which falls, bounces off the bottom edge and fades. Passing
+the clock sends a gust through the snowfall and kicks the clock on the same damped spring
+as the Diwali shockwave, and the tree ornaments chase in sequence. With animations off, on
+e-ink, or on non-Christmas packs none of it exists: the static frame keeps closed gifts,
+still snow and plain ornaments, and a reconfigure or loop restart clears the sleigh, trail,
+confetti, gift pop and gust. The pack background colour itself is a
 scrim over the system wallpaper: Settings → Appearance → Background opacity (0–100%, shown
 while any pack is active) sets how much of the user's photo shows through — 100% is the
 solid pack colour, lower lets more photo through (text contrast over the photo is the

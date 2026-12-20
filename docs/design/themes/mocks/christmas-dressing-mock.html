@@ -1,0 +1,597 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Christmas dressing v2 · Thumbline</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: #07090b; color: #e9e6dc;
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+    display: flex; justify-content: center; padding: 40px 24px 64px;
+  }
+  .wrap { display: flex; gap: 52px; align-items: flex-start; max-width: 1180px; }
+  .stage { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+
+  /* ---- phone ---- */
+  .phone {
+    --bg: #0C2218; --surface: #153325; --ink: #F4F1E8; --muted: #A9C4B4;
+    --accent: #FF6459; --accent2: #F0CF6A; --snow: #E6F6EE;
+    position: relative; width: 390px; height: 844px; border-radius: 46px; overflow: hidden;
+    background: var(--bg); flex: none; user-select: none;
+    box-shadow: 0 30px 80px rgba(0,0,0,.65), inset 0 0 0 1px rgba(255,255,255,.09);
+  }
+  .phone.light {
+    --bg: #F8FBF9; --surface: #FFFFFF; --ink: #12402A; --muted: #4F6E5D;
+    --accent: #C62A2F; --accent2: #8A6500; --snow: #6FB594;
+  }
+
+  .home-text {
+    position: absolute; inset: 0; z-index: 5; pointer-events: none;
+    display: flex; flex-direction: column; padding: 64px 28px 64px;
+    color: var(--ink); font-family: ui-rounded, "Arial Rounded MT Bold", Quicksand, ui-sans-serif, sans-serif;
+    font-weight: 700;
+  }
+  .clock { font-size: 64px; line-height: 1; letter-spacing: -2px; font-weight: 200; transform-origin: 70px 40px; }
+  .meta { margin-top: 8px; font-size: 13px; color: var(--muted); font-weight: 400; }
+  .next { margin-top: 4px; font-size: 13px; color: var(--muted); font-weight: 400; }
+  .apps { margin: auto 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 15px; font-size: 19px; }
+  .apps li { opacity: .94; }
+
+  .layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .static { z-index: 1; }
+  #fx { z-index: 2; }
+  .dynamic { z-index: 3; overflow: visible; }
+
+  /* ---- SVG dressing ---- */
+  .tw { animation: twinkle 2.6s infinite; }
+  @keyframes twinkle { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+
+  .orn {
+    transform-box: fill-box; transform-origin: center;
+    animation: ornPulse 2.4s infinite;
+  }
+  @keyframes ornPulse {
+    0%, 100% { opacity: .5; transform: scale(1); }
+    50% { opacity: 1; transform: scale(1.5); }
+  }
+
+  #star { transform-box: fill-box; transform-origin: center; }
+  #star.flash { animation: starFlash .9s ease-out; }
+  @keyframes starFlash {
+    0% { transform: scale(1); }
+    30% { transform: scale(1.8); filter: drop-shadow(0 0 10px var(--accent2)); }
+    100% { transform: scale(1); }
+  }
+
+  #tree { transform-box: fill-box; transform-origin: 50% 100%; }
+  .phone.gust #tree { animation: sway .9s ease-out; }
+  @keyframes sway {
+    0% { transform: rotate(0); }
+    25% { transform: rotate(2.2deg); }
+    55% { transform: rotate(-1.6deg); }
+    100% { transform: rotate(0); }
+  }
+
+  #lidTall, #lidSmall {
+    transform-box: fill-box; transform-origin: left bottom;
+    transition: transform .35s cubic-bezier(.2, 1.4, .4, 1);
+  }
+  #gifts.open #lidTall { transform: translate(-2px, -10px) rotate(-28deg); }
+  #gifts.open #lidSmall { transform: translate(2px, -8px) rotate(22deg); }
+
+  /* ---- controls ---- */
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  button {
+    appearance: none; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.06);
+    color: inherit; padding: 9px 14px; border-radius: 999px; font: inherit; font-size: 13px; cursor: pointer;
+  }
+  button:hover { background: rgba(255,255,255,.12); }
+  button[aria-pressed="true"] { background: #e9e6dc; color: #0b0b0c; border-color: #e9e6dc; }
+
+  /* ---- notes ---- */
+  .notes { max-width: 430px; line-height: 1.55; font-size: 14px; }
+  .notes h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: -.2px; }
+  .notes .sub { color: #9ba39c; margin: 0 0 22px; }
+  .notes h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .09em; color: #9ba39c; margin: 24px 0 8px; }
+  .notes ul { margin: 0; padding-left: 18px; }
+  .notes li { margin: 5px 0; }
+  .notes code { font-size: 12.5px; background: rgba(255,255,255,.07); padding: 1px 5px; border-radius: 4px; }
+  .notes .rule { border-top: 1px solid rgba(255,255,255,.1); margin-top: 24px; padding-top: 14px; color: #9ba39c; }
+
+  @media (max-width: 980px) {
+    body { padding-top: 24px; }
+    .wrap { flex-direction: column; align-items: center; }
+    .notes { max-width: 390px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="stage">
+    <div class="phone" id="phone">
+      <!-- static dressing: string lights, hat, tree, gifts -->
+      <svg class="layer static" viewBox="0 0 390 844" aria-hidden="true">
+        <!-- string lights -->
+        <path d="M0 8 Q97 30 195 14 Q293 30 390 8" fill="none" stroke="var(--muted)" stroke-width="1.2" opacity=".55"/>
+        <g>
+          <circle class="tw" cx="48" cy="17" r="3.4" fill="var(--accent)" style="animation-delay:0s"/>
+          <circle cx="48" cy="17" r="6.5" fill="var(--accent)" opacity=".22"/>
+          <circle class="tw" cx="97" cy="22" r="3.4" fill="var(--accent2)" style="animation-delay:-.8s"/>
+          <circle cx="97" cy="22" r="6.5" fill="var(--accent2)" opacity=".22"/>
+          <circle class="tw" cx="146" cy="18" r="3.4" fill="var(--snow)" style="animation-delay:-1.6s"/>
+          <circle cx="146" cy="18" r="6.5" fill="var(--snow)" opacity=".22"/>
+          <circle class="tw" cx="243" cy="18" r="3.4" fill="var(--accent)" style="animation-delay:-2.4s"/>
+          <circle cx="243" cy="18" r="6.5" fill="var(--accent)" opacity=".22"/>
+          <circle class="tw" cx="292" cy="22" r="3.4" fill="var(--accent2)" style="animation-delay:-3.2s"/>
+          <circle cx="292" cy="22" r="6.5" fill="var(--accent2)" opacity=".22"/>
+          <circle class="tw" cx="341" cy="17" r="3.4" fill="var(--snow)" style="animation-delay:-4s"/>
+          <circle cx="341" cy="17" r="6.5" fill="var(--snow)" opacity=".22"/>
+        </g>
+
+        <!-- Santa hat, top-left -->
+        <g transform="translate(8 18) scale(.8)">
+          <path d="M9 34 C11 18 23 6 40 4 C50 3 55 8 53 14 C44 13 30 21 25 34 Z" fill="#D0343A"/>
+          <rect x="4" y="31" width="27" height="9" rx="4.5" fill="#FFFFFF"/>
+          <circle cx="53.5" cy="13" r="5" fill="#FFFFFF"/>
+        </g>
+
+        <!-- tree, right -->
+        <g transform="translate(290 278) scale(2)">
+          <g id="tree">
+            <path d="M22 3 L31 17 H13 Z" fill="#2F7D46"/>
+            <path d="M22 12 L36 32 H8 Z" fill="#2F7D46"/>
+            <path d="M22 23 L40 47 H4 Z" fill="#2F7D46"/>
+            <rect x="19" y="47" width="7" height="8" rx="1.5" fill="#7A4A21"/>
+            <circle class="orn" cx="17" cy="20" r="2" fill="var(--accent)" style="animation-delay:0s"/>
+            <circle class="orn" cx="27" cy="27" r="2" fill="var(--accent2)" style="animation-delay:-.3s"/>
+            <circle class="orn" cx="14" cy="34" r="2" fill="var(--accent2)" style="animation-delay:-.6s"/>
+            <circle class="orn" cx="30" cy="38" r="2" fill="var(--accent)" style="animation-delay:-.9s"/>
+            <circle class="orn" cx="22" cy="43" r="2" fill="var(--accent)" style="animation-delay:-1.2s"/>
+            <g id="star">
+              <circle cx="22" cy="4.6" r="6" fill="var(--accent2)" opacity=".18"/>
+              <path d="M22 0 L23.4 3.2 L26.8 3.6 L24.3 5.9 L25 9.3 L22 7.6 L19 9.3 L19.7 5.9 L17.2 3.6 L20.6 3.2 Z" fill="var(--accent2)"/>
+            </g>
+          </g>
+        </g>
+
+        <!-- gifts, bottom-right -->
+        <g transform="translate(322 776) scale(1.4)">
+          <g id="gifts">
+            <rect x="2" y="14" width="18" height="16" rx="2" fill="var(--accent)"/>
+            <g id="lidTall">
+              <rect x="0" y="10" width="22" height="6" rx="2" fill="var(--accent)" stroke="rgba(0,0,0,.18)"/>
+            </g>
+            <rect x="9.5" y="10" width="3" height="20" fill="var(--accent2)"/>
+            <rect x="22" y="22" width="14" height="8" rx="1.5" fill="var(--accent2)"/>
+            <g id="lidSmall">
+              <rect x="20.5" y="19.5" width="17" height="4" rx="1.5" fill="var(--accent2)" stroke="rgba(0,0,0,.15)"/>
+            </g>
+            <rect x="27.5" y="19.5" width="2.6" height="10.5" fill="var(--accent)"/>
+          </g>
+        </g>
+      </svg>
+
+      <!-- particles: snow, sparkle trail, confetti -->
+      <canvas class="layer" id="fx" width="390" height="844"></canvas>
+
+      <!-- the sleigh flyover -->
+      <svg class="layer dynamic" viewBox="0 0 390 844" aria-hidden="true">
+        <g id="sleighEl" style="display:none">
+          <g transform="translate(-28 -16) scale(1.3)">
+            <!-- reindeer pair (assets/reindeer.svg) -->
+            <g transform="translate(54 -8)">
+              <g stroke="#2C1613" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+    
+    <g transform="translate(4, 3)">
+      
+      <path d="M 9,17 L 3,19 C 1,20 1,22 3,22 L 8,20" fill="#8A5A34" />
+      <path d="M 11,16 L 4,21 C 2,23 3,25 5,24 L 10,19" fill="#8A5A34" />
+      
+      <path d="M 8,16 C 11,12 18,12 21,15 C 23,17 21,21 17,21 C 12,21 9,19 8,16 Z" fill="#B97B4E" />
+      
+      <path d="M 8,15 L 5,14 C 4,14 4,16 6,16 Z" fill="#8A5A34" />
+      
+      <path d="M 18,15 C 20,11 23,8 26,8 L 29,10 C 31,11 31,13 28,14 C 26,15 22,17 19,18 Z" fill="#B97B4E" />
+      
+      <path d="M 23,8 L 21,5 C 21,4 22,4 23,6 Z" fill="#8A5A34" />
+      
+      <path d="M 24,7 L 24,2 M 24,4 L 22,2 M 24,3 L 26,2" fill="none" stroke="#8A5A34" stroke-width="1.2" />
+      <path d="M 26,7 L 27,1 M 27,4 L 29,2 M 27,3 L 26,1" fill="none" stroke="#8A5A34" stroke-width="1.2" />
+      
+      <circle cx="27" cy="11" r="0.6" fill="#2C1613" stroke="none" />
+      
+      <circle cx="30" cy="11" r="1" fill="#8A5A34" />
+      
+      <path d="M 19,19 L 24,24 C 25,25 27,24 26,22 L 21,18" fill="#8A5A34" />
+      <path d="M 18,19 L 22,25 C 23,26 25,25 24,23 L 20,18" fill="#8A5A34" />
+    </g>
+
+    
+    <g transform="translate(28, 7)">
+      
+      <path d="M 9,17 L 3,19 C 1,20 1,22 3,22 L 8,20" fill="#8A5A34" />
+      <path d="M 11,16 L 4,21 C 2,23 3,25 5,24 L 10,19" fill="#8A5A34" />
+      
+      <path d="M 8,16 C 11,12 18,12 21,15 C 23,17 21,21 17,21 C 12,21 9,19 8,16 Z" fill="#B97B4E" />
+      
+      <path d="M 8,15 L 5,14 C 4,14 4,16 6,16 Z" fill="#8A5A34" />
+      
+      <path d="M 18,15 C 20,11 23,8 26,8 L 29,10 C 31,11 31,13 28,14 C 26,15 22,17 19,18 Z" fill="#B97B4E" />
+      
+      <path d="M 23,8 L 21,5 C 21,4 22,4 23,6 Z" fill="#8A5A34" />
+      
+      <path d="M 24,7 L 24,2 M 24,4 L 22,2 M 24,3 L 26,2" fill="none" stroke="#8A5A34" stroke-width="1.2" />
+      <path d="M 26,7 L 27,1 M 27,4 L 29,2 M 27,3 L 26,1" fill="none" stroke="#8A5A34" stroke-width="1.2" />
+      
+      <circle cx="27" cy="11" r="0.6" fill="#2C1613" stroke="none" />
+      
+      <circle cx="30" cy="11.2" r="1.5" fill="#FF6459" />
+      
+      <path d="M 19,19 L 24,24 C 25,25 27,24 26,22 L 21,18" fill="#8A5A34" />
+      <path d="M 18,19 L 22,25 C 23,26 25,25 24,23 L 20,18" fill="#8A5A34" />
+    </g>
+    
+    
+    <path d="M 1,22 C 10,21 18,22 30,22 C 34,22 42,21 53,21" fill="none" stroke="#8A5A34" stroke-width="0.8" />
+  </g>
+            </g>
+            <!-- reins -->
+            <path d="M48 18 Q58 14 68 12" fill="none" stroke="var(--accent2)" stroke-width="1" stroke-dasharray="2 3"/>
+            <path d="M48 22 Q60 22 70 20" fill="none" stroke="var(--accent2)" stroke-width="1" stroke-dasharray="2 3"/>
+            <!-- sleigh body (assets/sleigh.svg) -->
+            <g>
+              <g stroke="#2C1613" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+    
+    <path d="M 5,28 L 43,28 C 47,28 50,26 51,21 C 52,16 49,15 47,16 C 45,17 45,20 48,20" fill="none" stroke="#F0CF6A" stroke-width="2.2" />
+    <path d="M 5,28 L 43,28 C 47,28 50,26 51,21 C 52,16 49,15 47,16 C 45,17 45,20 48,20" fill="none" stroke="#2C1613" stroke-width="1.2" />
+    
+    
+    <path d="M 12,25 L 12,28 M 25,25 L 25,28 M 38,25 L 38,28" stroke="#F0CF6A" stroke-width="2.2" />
+    <path d="M 12,25 L 12,28 M 25,25 L 25,28 M 38,25 L 38,28" stroke="#2C1613" stroke-width="1.2" />
+
+    
+    <path d="M 6,6 C 6,12 7,16 12,22 C 16,24 35,24 41,21 C 45,19 49,13 47,8 C 45,5 40,6 38,8 C 36,10 32,11 25,11 L 14,11 C 9,11 6,7 6,6 Z" fill="#FF6459" />
+    <path d="M 6,6 C 6,12 7,16 12,22 C 16,24 35,24 41,21 C 45,19 49,13 47,8 C 45,5 40,6 38,8 C 36,10 32,11 25,11 L 14,11 C 9,11 6,7 6,6 Z" fill="none" stroke="#2C1613" stroke-width="1.2" />
+
+    
+    <path d="M 6,6 C 6,12 7,16 12,22 M 14,11 C 9,11 6,7 6,6" fill="none" stroke="#F0CF6A" stroke-width="2.5" />
+    <path d="M 6,6 C 6,12 7,16 12,22 M 14,11 C 9,11 6,7 6,6" fill="none" stroke="#2C1613" stroke-width="1.2" />
+    <path d="M 14,11 C 21,11 29,11 36,10 C 38,9 41,7 43,7 C 45,7 47,8 47,9" fill="none" stroke="#F0CF6A" stroke-width="2.2" />
+    <path d="M 14,11 C 21,11 29,11 36,10 C 38,9 41,7 43,7 C 45,7 47,8 47,9" fill="none" stroke="#2C1613" stroke-width="1.2" />
+    
+    
+    <path d="M 12,12 L 28,12 C 30,12 31,14 31,16 L 15,16 Z" fill="#D0343A" />
+  </g>
+            </g>
+            <!-- Santa (assets/santa.svg) -->
+            <g transform="translate(2 -24)">
+              <g stroke="#2C1613" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+    
+    <path d="M 12,34 C 11,26 14,20 20,20 C 24,20 26,22 28,24" fill="#D0343A" />
+    
+    <path d="M 12,34 C 13,38 16,40 20,40 L 25,40 C 27,40 28,37 28,34 L 23,34 Z" fill="#D0343A" />
+    
+    <path d="M 24,37 L 28,37 C 30,37 31,39 31,41 C 31,42 29,43 27,43 L 23,43 C 21,43 21,40 21,39 Z" fill="#2C1613" />
+    
+    <path d="M 11,34 C 13,35 18,35 22,35 C 24,35 26,34 27,33" fill="none" stroke="#FFFFFF" stroke-width="2.5" />
+    <path d="M 11,34 C 13,35 18,35 22,35 C 24,35 26,34 27,33" fill="none" stroke="#2C1613" stroke-width="1.2" />
+    
+    <path d="M 23,17 C 22,23 20,27 22,29 C 24,31 27,31 29,29 C 30,27 31,24 29,20 C 27,18 25,17 23,17 Z" fill="#FFFFFF" />
+    <path d="M 23,20 C 24,23 25,25 27,25 C 28,24 29,22 29,20" fill="none" stroke="#2C1613" stroke-width="1" />
+    
+    <path d="M 24,15 C 24,13 27,13 28,15 C 29,16 29,18 27,19 C 25,19 24,17 24,15 Z" fill="#F2C9A0" />
+    
+    <ellipse cx="28.5" cy="16.5" rx="2" ry="1.5" fill="#FF6459" />
+    
+    <circle cx="26.5" cy="15" r="0.7" fill="#2C1613" stroke="none" />
+    
+    <path d="M 26,18 C 28,18 29.5,19 30,20.5 C 29,21.5 27.5,21.5 25.5,19.5 Z" fill="#FFFFFF" />
+    
+    <path d="M 16,11 C 18,12 21,11 23,12 C 25,13 25,16 23,17 C 20,17 18,16 16,15 C 14,14 14,12 16,11 Z" fill="#D0343A" />
+    <path d="M 15,11 C 12,11 11,13 12,15 C 13,16 14,14 16,13" fill="#D0343A" />
+    
+    <path d="M 20,13 C 21.5,13 23,12.5 24.5,13.5 C 25.5,14.5 24,15.5 23,15.5 C 21.5,15.5 20.5,14.5 20,13 Z" fill="#FFFFFF" />
+    
+    <circle cx="11.5" cy="15.5" r="2" fill="#FFFFFF" />
+    
+    <path d="M 20,22 C 23,22 26,24 28,24 C 29.5,24 30.5,25 31,26.5 C 30.5,28 29.5,28.5 27,27 C 24,25 21,25 19,25" fill="#D0343A" />
+    
+    <path d="M 28,24 L 29,27" fill="none" stroke="#FFFFFF" stroke-width="2.5" />
+    <path d="M 28,24 L 29,27" fill="none" stroke="#2C1613" stroke-width="1.2" />
+    
+    <circle cx="30" cy="26.5" r="2" fill="#FFFFFF" />
+    
+    <path d="M 30,26.5 C 33,27 38,27.5 45,28" fill="none" stroke="#8A5A34" stroke-width="1" />
+  </g>
+            </g>
+          </g>
+        </g>
+      </svg>
+
+      <!-- home text sits above the dressing, as in the app -->
+      <div class="home-text">
+        <div class="clock">10:24</div>
+        <div class="meta">Sun, 25 Dec · 9° Clear</div>
+        <div class="next">14:30 · Dentist</div>
+        <ul class="apps">
+          <li>Phone</li><li>Messages</li><li>Camera</li><li>Browser</li><li>Music</li><li>Notes</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button type="button" id="launchBtn">Launch sleigh</button>
+      <button type="button" id="staticBtn" aria-pressed="false">Static frame</button>
+      <button type="button" id="pauseBtn" aria-pressed="false">Pause</button>
+      <button type="button" id="themeBtn">Light pack</button>
+    </div>
+  </div>
+
+  <aside class="notes">
+    <h1>Christmas dressing v2</h1>
+    <p class="sub">Inspired by the structure of the Diwali dressing, not its motifs: one signature moving element, a reaction in the scene, and a physical trail.</p>
+
+    <h2>What this adds</h2>
+    <ul>
+      <li><strong>Sleigh flyover</strong> — Santa, two reindeer and a sparkle trail cross the sky every ~11s, or on double-tap.</li>
+      <li><strong>Gift pop + confetti</strong> — when the sleigh passes the tree, the star flashes and the gift lids spring open with confetti.</li>
+      <li><strong>Reactive snow</strong> — crossing the clock sends a gust through the snow and kicks the clock on a damped spring, like the Diwali shockwave.</li>
+      <li><strong>Living tree</strong> — ornaments chase in sequence and the star carries a soft glow.</li>
+    </ul>
+
+    <h2>Port notes</h2>
+    <ul>
+      <li><code>HomeDecorView.kt</code> — extend <code>drawChristmas</code> and the existing frame loop; clear sleigh, trail and confetti in <code>clearRockets</code>-style resets.</li>
+      <li><code>ThemePackDecor.kt</code> — pure maths: flight progress, gust decay, confetti step, star-flash decay. Seeded RNG for tests.</li>
+      <li><code>HomeDecorFamilyTest.kt</code> — JVM tests only: bounds, clamps, deterministic seeds, no network.</li>
+      <li><code>PACK_FORMAT.md</code> — update the dressing paragraph; decoration stays app-side, never pack data.</li>
+    </ul>
+
+    <h2>Rules kept</h2>
+    <ul>
+      <li>No new runtime dependencies; Canvas plus existing spring/particle helpers.</li>
+      <li>Static frame (e-ink, animations off) draws no sleigh, closed gifts, still snow.</li>
+      <li>Unknown or plain packs still draw nothing.</li>
+    </ul>
+
+    <p class="rule">Double-click the phone to launch a sleigh. This is a design mock only — the Canvas port lands next.</p>
+  </aside>
+</div>
+
+<script>
+(() => {
+  const phone = document.getElementById('phone');
+  const canvas = document.getElementById('fx');
+  const ctx = canvas.getContext('2d');
+  const W = 390, H = 844;
+  const DPR = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = W * DPR;
+  canvas.height = H * DPR;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.scale(DPR, DPR);
+
+  const sleighEl = document.getElementById('sleighEl');
+  const gifts = document.getElementById('gifts');
+  const star = document.getElementById('star');
+  const clockEl = document.querySelector('.clock');
+
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const pick = (arr) => arr[(Math.random() * arr.length) | 0];
+  const cssVar = (name) => getComputedStyle(phone).getPropertyValue(name).trim();
+
+  let snowColor = cssVar('--snow');
+  const festiveColors = () => [cssVar('--accent'), cssVar('--accent2'), cssVar('--snow'), '#FFFFFF'];
+
+  // Snowflakes: x/y in stage px, one sinus-free fall each, pushed sideways by gusts.
+  const flakes = Array.from({ length: 18 }, () => ({
+    x: rand(0, W), y: rand(0, H), r: rand(1.2, 2.5),
+    vy: rand(14, 30), drift: rand(-8, 8), a: rand(.45, .85),
+  }));
+
+  let wind = 0;
+  let trail = [];
+  let confetti = [];
+  let sleigh = null;
+  let lastLaunch = -1e9;
+  let clockAngle = 0, clockVel = 0;
+  let paused = false, staticMode = false;
+  let last = performance.now();
+
+  function launchSleigh() {
+    if (staticMode) return;
+    const now = performance.now();
+    const dir = Math.random() < 0.5 ? 1 : -1;
+    sleigh = {
+      dir,
+      y0: rand(185, 245),
+      start: now,
+      dur: rand(6000, 7600),
+      x0: dir > 0 ? -170 : W + 170,
+      x1: dir > 0 ? W + 170 : -170,
+      touchedTree: false,
+      touchedClock: false,
+    };
+    lastLaunch = now;
+    sleighEl.style.display = '';
+  }
+
+  function flashStar() {
+    star.classList.remove('flash');
+    void star.getBoundingClientRect();
+    star.classList.add('flash');
+    setTimeout(() => star.classList.remove('flash'), 950);
+  }
+
+  function popGifts() {
+    gifts.classList.add('open');
+    const colors = festiveColors();
+    for (let i = 0; i < 22; i++) {
+      confetti.push({
+        x: 350 + rand(-6, 6), y: 800 + rand(-4, 4),
+        vx: rand(-130, 130), vy: rand(-230, -70),
+        life: 0, ttl: rand(2.2, 3.2),
+        rot: rand(0, 6.28), spin: rand(-8, 8),
+        w: rand(3, 5), h: rand(4, 7), c: pick(colors),
+      });
+    }
+    setTimeout(() => gifts.classList.remove('open'), 2600);
+  }
+
+  function gust(dir, x) {
+    wind += dir * 170;
+    clockVel += (82 < x ? -1 : 1) * rand(70, 120);
+    phone.classList.remove('gust');
+    void phone.offsetWidth;
+    phone.classList.add('gust');
+    setTimeout(() => phone.classList.remove('gust'), 950);
+  }
+
+  function update(dt, now) {
+    for (const f of flakes) {
+      f.y += f.vy * dt;
+      f.x += (f.drift + wind) * dt;
+      if (f.y > H + 6) { f.y = -6; f.x = rand(0, W); }
+      if (f.x < -8) f.x = W + 8; else if (f.x > W + 8) f.x = -8;
+    }
+    wind *= Math.exp(-1.7 * dt);
+
+    // Damped clock spring, same constants as the Diwali wobble.
+    clockVel += (-90 * clockAngle - 6 * clockVel) * dt;
+    clockAngle += clockVel * dt;
+    clockAngle = Math.max(-6, Math.min(6, clockAngle));
+    clockEl.style.transform = 'rotate(' + clockAngle + 'deg)';
+
+    if (!sleigh && now - lastLaunch > 11000) launchSleigh();
+
+    if (sleigh) {
+      const p = (now - sleigh.start) / sleigh.dur;
+      if (p >= 1) {
+        sleigh = null;
+        sleighEl.style.display = 'none';
+      } else {
+        const x = sleigh.x0 + (sleigh.x1 - sleigh.x0) * p;
+        const y = sleigh.y0 + 12 * Math.sin(p * Math.PI * 2);
+        const rot = 6 * Math.cos(p * Math.PI * 2) * sleigh.dir;
+        sleighEl.setAttribute('transform',
+          'translate(' + x + ' ' + y + ') scale(' + sleigh.dir + ' 1) rotate(' + rot + ')');
+
+        if (Math.random() < 0.75) {
+          trail.push({
+            x: x - sleigh.dir * 30 + rand(-8, 8), y: y + rand(18, 34),
+            vx: -sleigh.dir * rand(6, 20) + rand(-6, 6), vy: rand(5, 16),
+            life: 0, ttl: rand(.5, .9), r: rand(1, 2.2), c: pick(festiveColors()),
+          });
+        }
+        if (!sleigh.touchedTree && Math.abs(x - 334) < 24) {
+          sleigh.touchedTree = true;
+          flashStar();
+          popGifts();
+        }
+        if (!sleigh.touchedClock && Math.abs(x - 82) < 30) {
+          sleigh.touchedClock = true;
+          gust(sleigh.dir, x);
+        }
+      }
+    }
+
+    for (const t of trail) { t.life += dt; t.x += t.vx * dt; t.y += t.vy * dt; }
+    trail = trail.filter(t => t.life < t.ttl);
+
+    for (const c of confetti) {
+      c.life += dt;
+      c.vy += 260 * dt;
+      c.x += c.vx * dt;
+      c.y += c.vy * dt;
+      c.rot += c.spin * dt;
+      if (c.y > 812) { c.y = 812; c.vy *= -0.45; c.vx *= 0.8; }
+    }
+    confetti = confetti.filter(c => c.life < c.ttl);
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = snowColor;
+    for (const f of flakes) {
+      ctx.globalAlpha = f.a;
+      ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 6.2832); ctx.fill();
+    }
+    for (const t of trail) {
+      ctx.globalAlpha = 1 - t.life / t.ttl;
+      ctx.fillStyle = t.c;
+      ctx.beginPath(); ctx.arc(t.x, t.y, t.r, 0, 6.2832); ctx.fill();
+    }
+    for (const c of confetti) {
+      ctx.globalAlpha = Math.max(0, 1 - c.life / c.ttl);
+      ctx.fillStyle = c.c;
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.rotate(c.rot);
+      ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h);
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    if (!paused && !staticMode) update(dt, now);
+    draw();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  // ---- controls ----
+  document.getElementById('launchBtn').addEventListener('click', launchSleigh);
+  phone.addEventListener('dblclick', launchSleigh);
+
+  const staticBtn = document.getElementById('staticBtn');
+  staticBtn.addEventListener('click', () => {
+    staticMode = !staticMode;
+    staticBtn.setAttribute('aria-pressed', String(staticMode));
+    if (staticMode) {
+      sleigh = null;
+      sleighEl.style.display = 'none';
+      trail = [];
+      confetti = [];
+      wind = 0;
+      gifts.classList.remove('open');
+      clockAngle = 0; clockVel = 0;
+      clockEl.style.transform = '';
+      phone.classList.remove('gust');
+    } else {
+      lastLaunch = performance.now();
+    }
+  });
+
+  const pauseBtn = document.getElementById('pauseBtn');
+  pauseBtn.addEventListener('click', () => {
+    paused = !paused;
+    pauseBtn.setAttribute('aria-pressed', String(paused));
+    pauseBtn.textContent = paused ? 'Resume' : 'Pause';
+  });
+
+  const themeBtn = document.getElementById('themeBtn');
+  themeBtn.addEventListener('click', () => {
+    phone.classList.toggle('light');
+    snowColor = cssVar('--snow');
+    themeBtn.textContent = phone.classList.contains('light') ? 'Dark pack' : 'Light pack';
+  });
+
+  // Screenshot helper: open with #launch to start a flyover mid-flight.
+  if (location.hash.includes('launch')) {
+    launchSleigh();
+    if (sleigh) sleigh.start -= sleigh.dur * 0.45;
+  }
+  if (location.hash.includes('light')) {
+    phone.classList.add('light');
+    snowColor = cssVar('--snow');
+  }
+})();
+</script>
+</body>
+</html>

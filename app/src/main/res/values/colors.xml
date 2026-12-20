@@ -107,4 +107,13 @@
     <color name="weatherFog">#7F93A2</color>
     <color name="weatherFogTrans15">#267F93A2</color>
     <color name="weatherFogTrans90">#E67F93A2</color>
+
+    <!-- Christmas sleigh dressing art (docs/design/themes/mocks/assets) -->
+    <color name="christmasOutline">#2C1613</color>
+    <color name="christmasSleighRed">#FF6459</color>
+    <color name="christmasSantaRed">#D0343A</color>
+    <color name="christmasGold">#F0CF6A</color>
+    <color name="christmasDeerBrown">#B97B4E</color>
+    <color name="christmasDeerDark">#8A5A34</color>
+    <color name="christmasSkin">#F2C9A0</color>
 </resources>
