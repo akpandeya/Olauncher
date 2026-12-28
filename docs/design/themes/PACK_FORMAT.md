@@ -15,7 +15,7 @@ is applied. Nothing in this file may set or override them, and the pack picker m
   `app/src/main/assets/packs/` (kept in sync by `ThemePackAssetsTest`).
 - Every pack has a **bold version**: a separate pack with the same colours and `"bold": true`, so it
   can be picked from the list in one step (for example "Diwali Bold"). A pack whose base already
-  ships bold (Halloween, Diwali, Christmas) has a Bold version with identical colours.
+  ships bold (Halloween, Diwali, Christmas, New Year) has a Bold version with identical colours.
 
 ## Fields
 
@@ -90,13 +90,16 @@ The Bold version of the same pack, `thumbline-bold-light.json`, is identical exc
 ## Decorative dressing (app-side, derived from the family name)
 
 The seasonal packs show decorative dressing on the home screen — Halloween (spider web, bats,
-ghost, jack-o'-lantern), Diwali (diyas, firework bursts, lotus) and Christmas (string lights,
-Santa hat, tree, gifts, `snow` snowfall, plus the animated sleigh described below). This is **not** pack data: the JSON above stays
-colours + font + bold. Decoration is an app-side presentation choice, drawn by
-`HomeDecorView` when the pack id's family prefix (the part before the first `-`) is
-`halloween`, `diwali` or `christmas`; non-seasonal packs (Thumbline, Sage, Midnight, Rose)
-stay flat, and unknown families simply draw nothing. The geometry and motion come from the
-home mock (`mocks/index.html`, `decorHTML`); right-aligned home text mirrors the layout.
+ghost, jack-o'-lantern), Diwali (diyas, firework bursts, lotus), Christmas (string lights,
+Santa hat, tree, gifts, `snow` snowfall, plus the animated sleigh described below) and
+New Year (diamond sparkles, a champagne flute, rising bubbles and the Midnight Drop). This is
+**not** pack data: the JSON above stays colours + font + bold. Decoration is an app-side
+presentation choice, drawn by `HomeDecorView` when the pack id's family prefix (the part
+before the first `-`) is `halloween`, `diwali`, `christmas` or `newyear`; non-seasonal
+packs (Thumbline, Sage, Midnight, Rose) stay flat, and unknown families simply draw nothing.
+The geometry and motion come from the home mock (`mocks/index.html`, `decorHTML`) and, for
+the Midnight Drop, from `mocks/newyear-dressing-mock.html`; right-aligned home text mirrors
+the layout.
 Diwali lays six diyas evenly across the full screen width along the bottom edge, with flame
 glows, a soft light strip and rangoli dot accents. While animations are on it also launches
 rockets from just above the diya row (diwali-rockets-mock): one bursts into one of five
@@ -125,7 +128,21 @@ the clock sends a gust through the snowfall and kicks the clock on the same damp
 as the Diwali shockwave, and the tree ornaments chase in sequence. With animations off, on
 e-ink, or on non-Christmas packs none of it exists: the static frame keeps closed gifts,
 still snow and plain ornaments, and a reconfigure or loop restart clears the sleigh, trail,
-confetti, gift pop and gust. The pack background colour itself is a
+confetti, gift pop and gust.
+New Year runs on the same loop and clock (`mocks/newyear-dressing-mock.html`): ten four-point
+diamond sparkles twinkle in alternating accent colours while a champagne flute stands
+bottom-right and eight bubbles rise from its mouth with a sine sway. A double-tap with the
+gesture unset, or "Fireworks" as the double-tap action, fires the Midnight Drop: a hairline
+shaft pulses, the gold ball accelerates down it, and at touchdown an expanding halo, 12–16
+gold sparks, twin 26-piece confetti cannons from the bottom corners and a kick on the same
+clock spring as Diwali and Christmas all fire, followed by a two-second afterglow in which
+the ball rests and the halo pulses twice more. A quiet automatic small drop happens every
+30s with the shaft, ball, halo and four sparks but no cannons or clock kick. With animations
+off, on e-ink, or on non-New-Year packs none of the drop exists: the static frame draws
+full-opacity sparkles, the flute and fixed staggered bubbles only — no shaft, ball, sparks
+or confetti — and a reconfigure or loop restart clears the drop, particles and auto timer
+(`clearNewYear`).
+The pack background colour itself is a
 scrim over the system wallpaper: Settings → Appearance → Background opacity (0–100%, shown
 while any pack is active) sets how much of the user's photo shows through — 100% is the
 solid pack colour, lower lets more photo through (text contrast over the photo is the

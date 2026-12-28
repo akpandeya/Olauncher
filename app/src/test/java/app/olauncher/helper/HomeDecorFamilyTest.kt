@@ -23,6 +23,8 @@ class HomeDecorFamilyTest {
         assertEquals(ThemePackDecor.FAMILY_DIWALI, ThemePackDecor.familyFor("diwali-bold-light"))
         assertEquals(ThemePackDecor.FAMILY_CHRISTMAS, ThemePackDecor.familyFor("christmas-bold-light"))
         assertEquals(ThemePackDecor.FAMILY_CHRISTMAS, ThemePackDecor.familyFor("christmas-dark"))
+        assertEquals(ThemePackDecor.FAMILY_NEWYEAR, ThemePackDecor.familyFor("newyear-dark"))
+        assertEquals(ThemePackDecor.FAMILY_NEWYEAR, ThemePackDecor.familyFor("newyear-bold-light"))
     }
 
     @Test
@@ -42,12 +44,14 @@ class HomeDecorFamilyTest {
     @Test
     fun `family match is case-insensitive on the prefix`() {
         assertEquals(ThemePackDecor.FAMILY_DIWALI, ThemePackDecor.familyFor("Diwali-Dark"))
+        assertEquals(ThemePackDecor.FAMILY_NEWYEAR, ThemePackDecor.familyFor("NewYear-Dark"))
     }
 
     @Test
     fun `only the seasonal families celebrate on double-tap`() {
         assertTrue(ThemePackDecor.hasCelebration(ThemePackDecor.FAMILY_DIWALI))
         assertTrue(ThemePackDecor.hasCelebration(ThemePackDecor.FAMILY_CHRISTMAS))
+        assertTrue(ThemePackDecor.hasCelebration(ThemePackDecor.FAMILY_NEWYEAR))
         assertFalse(ThemePackDecor.hasCelebration(ThemePackDecor.FAMILY_HALLOWEEN))
         assertFalse(ThemePackDecor.hasCelebration(null))
         assertFalse(ThemePackDecor.hasCelebration("thumbline"))

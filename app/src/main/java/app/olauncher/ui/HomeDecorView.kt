@@ -141,7 +141,7 @@ private class TrailSpark(
     @JvmField val color: Int,
 )
 
-/** One confetti piece from a gift pop, advanced by [ThemePackDecor.confettiStep]. */
+/** One confetti piece from a gift pop or New Year cannon, advanced by [ThemePackDecor.confettiStep]. */
 private class Confetti(
     @JvmField var x: Float,
     @JvmField var y: Float,
@@ -157,9 +157,44 @@ private class Confetti(
 )
 
 /**
+ * One New Year Midnight Drop: the shaft x in dp and the animation-time start. [landed] flips
+ * once at touchdown so the halo, sparks, cannons and clock kick fire exactly once.
+ */
+private class BallDrop(
+    @JvmField val x: Float,
+    @JvmField val startMs: Long,
+    @JvmField val grand: Boolean,
+    @JvmField var landed: Boolean = false,
+)
+
+/** One gold spark from a Midnight Drop touchdown, advanced by [ThemePackDecor.emberStep]. */
+private class PopSpark(
+    @JvmField var x: Float,
+    @JvmField var y: Float,
+    @JvmField var vx: Float,
+    @JvmField var vy: Float,
+    @JvmField val birthMs: Long,
+    @JvmField val ttlMs: Long,
+    @JvmField val radius: Float,
+    @JvmField val phase: Float,
+)
+
+/** One row of the mock's New Year bubble table: radius, rise, stagger, sway and colour. */
+private class BubbleSpec(
+    @JvmField val radiusDp: Float,
+    @JvmField val periodS: Float,
+    @JvmField val phase: Float,
+    @JvmField val swayDp: Float,
+    @JvmField val mouthXDp: Float,
+    @JvmField val alpha: Float,
+    @JvmField val secondary: Boolean,
+)
+
+/**
  * Seasonal dressing over the home screen for decorated theme packs (Halloween, Diwali,
- * Christmas): a full-bleed, non-touchable Canvas overlay ported from the HTML mock
- * (docs/design/themes/mocks/index.html, `decorHTML`). Mock px units are dp. The view draws
+ * Christmas, New Year): a full-bleed, non-touchable Canvas overlay ported from the HTML mocks
+ * (docs/design/themes/mocks/index.html and `newyear-dressing-mock.html`). Mock px units are
+ * dp. The view draws
  * below the text layer, so nothing it draws can hide labels; plain packs draw nothing.
  *
  * Animation is one self-rescheduling frame loop capped at [ThemePackDecor.MAX_FPS]; with
@@ -218,6 +253,12 @@ class HomeDecorView @JvmOverloads constructor(
     private val hatCrownPath = Path()
     private val treeTrianglesPath = Path()
     private val treeStarPath = Path()
+    private val sparklePath = Path()
+    private val fluteShadePath = Path()
+    private val fluteFillPath = Path()
+    private val fluteOutlinePath = Path()
+    private val fluteStemPath = Path()
+    private val fluteGlintPath = Path()
 
     // Ellipse and round-rect shapes kept as preallocated rects for drawOval/drawRoundRect.
     private val ghostMouth = RectF()
@@ -315,6 +356,15 @@ class HomeDecorView @JvmOverloads constructor(
     private var snowWindDpS = 0f
     private var lastChristmasAnimMs = 0L
 
+    // New Year animation state (newyear-dressing-mock.html): the Midnight Drop, its gold
+    // sparks and twin confetti cannons. All times are animation-clock offsets and the whole
+    // block is cleared by [clearNewYear] on reconfigure or loop restart.
+    private var ballDrop: BallDrop? = null
+    private var lastAutoBallDropMs = 0L
+    private val popSparks = ArrayList<PopSpark>()
+    private val newYearConfetti = ArrayList<Confetti>()
+    private var lastNewYearAnimMs = 0L
+
     private val frameRunnable = object : Runnable {
         override fun run() {
             if (!animating || !isVisible) return
@@ -346,6 +396,7 @@ class HomeDecorView @JvmOverloads constructor(
         // The pack changed: the sky starts empty (stale launch times would misfire).
         clearRockets()
         clearChristmas()
+        clearNewYear()
         // The sleigh art is bundled only for its family; other packs never load it.
         sleighArt = if (nextFamily == ThemePackDecor.FAMILY_CHRISTMAS) {
             context.getDrawable(R.drawable.christmas_sleigh) as? VectorDrawable
@@ -379,8 +430,8 @@ class HomeDecorView @JvmOverloads constructor(
 
     /**
      * Hands the home clock view to the dressing so effects can wobble it (Diwali detonation
-     * shockwaves, Christmas sleigh gusts). The wobble spring is integrated by this view's own
-     * frame loop (not a fragment animator), so
+     * shockwaves, Christmas sleigh gusts, the New Year Midnight Drop). The wobble spring is
+     * integrated by this view's own frame loop (not a fragment animator), so
      * it starts and stops with the dressing: a loop restart or reconfigure resets the spring
      * and — if a kick ever rotated the clock — writes the rotation back to 0. Pass null on
      * view teardown to detach (and reset) it. Without an attached clock the spring state is
@@ -422,6 +473,7 @@ class HomeDecorView @JvmOverloads constructor(
         // Effect times are offsets from animStartMs, so a loop restart empties the scene.
         clearRockets()
         clearChristmas()
+        clearNewYear()
         if (shouldRun) {
             animStartMs = SystemClock.uptimeMillis()
             postOnAnimationDelayed(frameRunnable, ThemePackDecor.FRAME_INTERVAL_MS)
@@ -471,9 +523,24 @@ class HomeDecorView @JvmOverloads constructor(
     }
 
     /**
+     * Clears the New Year animation state (Midnight Drop, gold sparks, confetti and the auto
+     * timer). The clock spring is shared with Diwali/Christmas and is reset by [clearRockets],
+     * so this never touches another family's clock or particles.
+     */
+    private fun clearNewYear() {
+        ballDrop = null
+        // -1 means "not started": the next update seeds the timer with the current
+        // animation time, so a reconfigure cannot inherit an already-old auto deadline.
+        lastAutoBallDropMs = -1L
+        popSparks.clear()
+        newYearConfetti.clear()
+        lastNewYearAnimMs = 0L
+    }
+
+    /**
      * Fires the decorated family's celebration (the double-tap action): a 3-5 rocket salvo for
-     * Diwali, a sleigh flyover for Christmas. Ignored unless a decorated dressing is
-     * animating: other packs, e-ink and animations-off see nothing.
+     * Diwali, a sleigh flyover for Christmas, the Midnight Drop for New Year. Ignored unless a
+     * decorated dressing is animating: other packs, e-ink and animations-off see nothing.
      */
     fun fireSalvo() {
         if (!animating) return
@@ -484,6 +551,7 @@ class HomeDecorView @JvmOverloads constructor(
                 lastSleighLaunchMs = nowMs
                 launchSleigh(nowMs)
             }
+            ThemePackDecor.FAMILY_NEWYEAR -> startBallDrop(nowMs, grand = true)
         }
     }
 
@@ -527,6 +595,7 @@ class HomeDecorView @JvmOverloads constructor(
                 ThemePackDecor.FAMILY_HALLOWEEN -> drawHalloween(canvas, viewW, viewH, t)
                 ThemePackDecor.FAMILY_DIWALI -> drawDiwali(canvas, viewW, viewH, t)
                 ThemePackDecor.FAMILY_CHRISTMAS -> drawChristmas(canvas, viewW, viewH, t)
+                ThemePackDecor.FAMILY_NEWYEAR -> drawNewYear(canvas, viewW, viewH, t)
             }
         }
     }
@@ -1753,6 +1822,377 @@ class HomeDecorView @JvmOverloads constructor(
         }
     }
 
+    // ---- New Year (newyear-dressing-mock.html) ----
+
+    /**
+     * Static sparkles and champagne flute, the rising bubbles, and the Midnight Drop.
+     * With animations off only the static layer and fixed bubbles draw; all drop state is
+     * cleared by [clearNewYear], so no shaft, ball, sparks or confetti can leak into it.
+     */
+    private fun drawNewYear(canvas: Canvas, viewW: Float, viewH: Float, t: Float) {
+        val animMs = if (animating) (t * 1000f).toLong() else 0L
+        if (animating) updateNewYear(animMs, viewW, viewH)
+
+        drawNewYearSparkles(canvas, viewW, viewH, t)
+        drawChampagneFlute(canvas, viewW, viewH)
+        drawNewYearBubbles(canvas, viewW, viewH, t)
+        if (animating) {
+            drawBallDrop(canvas, viewH, animMs)
+            drawPopSparks(canvas, animMs)
+            drawNewYearConfetti(canvas, animMs)
+        }
+    }
+
+    /** Ten four-point concave diamonds at the mock's positions, alternating the accents. */
+    private fun drawNewYearSparkles(canvas: Canvas, viewW: Float, viewH: Float, t: Float) {
+        for (i in 0 until ThemePackDecor.SPARKLE_COUNT) {
+            val alpha = if (animating) {
+                ThemePackDecor.twinkleAlpha(
+                    ThemePackDecor.phase(
+                        t,
+                        ThemePackDecor.sparklePeriodS(i),
+                        ThemePackDecor.sparkleDelayS(i),
+                    ),
+                )
+            } else {
+                1f
+            }
+            val scale = if (animating) ThemePackDecor.sparkleScale(alpha) else 1f
+            val rawX = SPARKLE_XS[i] / SPARKLE_MOCK_W * viewW
+            val x = if (mirror) viewW - rawX else rawX
+            val y = SPARKLE_YS[i] / SPARKLE_MOCK_H * viewH
+            fillPaint.color = if (i % 2 == 0) accent else accentSecondary
+            fillPaint.alpha = (alpha * 255).toInt()
+            canvas.withTranslation(x, y) {
+                canvas.withScale(SPARKLE_RADII[i] * scale, SPARKLE_RADII[i] * scale) {
+                    canvas.drawPath(sparklePath, fillPaint)
+                }
+            }
+        }
+        fillPaint.alpha = 255
+    }
+
+    /** The flute's bottom-right anchor in dp, shared by the glass and its bubbles. */
+    private fun fluteLeftDp(viewW: Float): Float =
+        edgeX(anchoredRight = true, offset = FLUTE_RIGHT_DP, elementW = FLUTE_W_DP, viewW = viewW)
+
+    private fun fluteTopDp(viewH: Float): Float =
+        edgeY(anchoredBottom = true, offset = FLUTE_BOTTOM_DP, elementH = FLUTE_H_DP, viewH = viewH)
+
+    /** Static champagne flute: gold bowl, muted outline/stem/base and an ink rim glint. */
+    private fun drawChampagneFlute(canvas: Canvas, viewW: Float, viewH: Float) {
+        val left = fluteLeftDp(viewW)
+        val top = fluteTopDp(viewH)
+        canvas.withTranslation(left + if (mirror) FLUTE_W_DP else 0f, top) {
+            if (mirror) canvas.scale(-1f, 1f)
+            fillPaint.color = accent
+            fillPaint.alpha = (0.28f * 255).toInt()
+            canvas.drawPath(fluteShadePath, fillPaint)
+            fillPaint.alpha = (0.85f * 255).toInt()
+            canvas.drawPath(fluteFillPath, fillPaint)
+
+            strokePaint.color = inkMuted
+            strokePaint.strokeWidth = 1.2f
+            strokePaint.alpha = (0.8f * 255).toInt()
+            canvas.drawPath(fluteOutlinePath, strokePaint)
+            canvas.drawPath(fluteStemPath, strokePaint)
+
+            fillPaint.color = ink
+            fillPaint.alpha = (0.9f * 255).toInt()
+            canvas.drawPath(fluteGlintPath, fillPaint)
+        }
+        fillPaint.alpha = 255
+        strokePaint.alpha = 255
+    }
+
+    /** Eight bubbles rising from the flute mouth; static mode uses the fixed stagger table. */
+    private fun drawNewYearBubbles(canvas: Canvas, viewW: Float, viewH: Float, t: Float) {
+        val left = fluteLeftDp(viewW)
+        val mouthY = fluteTopDp(viewH)
+        val riseDp = viewH * BUBBLE_RISE_FRACTION
+        for (i in BUBBLE_SPECS.indices) {
+            val spec = BUBBLE_SPECS[i]
+            val p = if (animating) {
+                ThemePackDecor.bubbleProgress(t, spec.periodS, spec.phase * spec.periodS)
+            } else {
+                STATIC_BUBBLE_P[i]
+            }
+            val fade = if (animating) ThemePackDecor.bubbleAlpha(p) else 1f
+            // Mock sway: two sine cycles over the rise with a per-bubble phase offset.
+            val sway = ThemePackDecor.bubbleSwayDp(
+                2f * p + i * BUBBLE_SWAY_PHASE_STEP, spec.swayDp,
+            )
+            val localX = spec.mouthXDp + sway
+            val x = left + if (mirror) FLUTE_W_DP - localX else localX
+            val y = mouthY - p * riseDp
+            fillPaint.color = if (spec.secondary) accentSecondary else accent
+            fillPaint.alpha = (spec.alpha * fade * 255).toInt()
+            canvas.drawCircle(x, y, spec.radiusDp, fillPaint)
+        }
+        fillPaint.alpha = 255
+    }
+
+    /** Starts a grand double-tap drop or a small automatic one at [nowMs]. */
+    private fun startBallDrop(nowMs: Long, grand: Boolean) {
+        if (!animating || family != ThemePackDecor.FAMILY_NEWYEAR) return
+        val density = resources.displayMetrics.density.coerceAtLeast(0.1f)
+        val viewW = width / density
+        val viewH = height / density
+        if (viewW <= 0f || viewH <= 0f) return
+        val xFraction = ThemePackDecor.BALL_MIN_X_FRACTION +
+            Random.nextFloat() * (ThemePackDecor.BALL_MAX_X_FRACTION - ThemePackDecor.BALL_MIN_X_FRACTION)
+        ballDrop = BallDrop(x = viewW * xFraction, startMs = nowMs, grand = grand)
+        lastAutoBallDropMs = nowMs
+    }
+
+    /**
+     * Advances the Midnight Drop state machine in animation time: a quiet automatic small drop
+     * every [ThemePackDecor.BALL_DROP_AUTO_PERIOD_MS], touchdown effects exactly once, particle
+     * physics, and the shared clock spring. Called only from [drawNewYear]'s frame loop.
+     */
+    private fun updateNewYear(animMs: Long, viewW: Float, viewH: Float) {
+        val dtS = ((animMs - lastNewYearAnimMs) / 1000f).coerceIn(0f, PHYSICS_MAX_DT_S)
+        lastNewYearAnimMs = animMs
+        // Seed the auto timer on the first frame after a configure/loop restart. Without
+        // this, an animation clock already past 30s would fire an immediate spurious drop.
+        if (lastAutoBallDropMs < 0L) lastAutoBallDropMs = animMs
+
+        if (ballDrop == null && animMs - lastAutoBallDropMs >= ThemePackDecor.BALL_DROP_AUTO_PERIOD_MS) {
+            startBallDrop(animMs, grand = false)
+        }
+
+        ballDrop?.let { drop ->
+            val ageMs = animMs - drop.startMs
+            val touchdownMs = ThemePackDecor.BALL_DROP_PULSE_MS + ThemePackDecor.BALL_DROP_MS
+            if (!drop.landed && ageMs >= touchdownMs) {
+                drop.landed = true
+                spawnPopSparks(
+                    drop.x,
+                    viewH * ThemePackDecor.BALL_LAND_Y_FRACTION,
+                    if (drop.grand) {
+                        ThemePackDecor.popSparkCountFor(Random.nextFloat())
+                    } else {
+                        ThemePackDecor.AUTO_DROP_SPARKS
+                    },
+                    animMs,
+                )
+                if (drop.grand) {
+                    spawnNewYearConfetti(animMs, viewW, viewH)
+                    kickClockFromDrop(drop.x)
+                }
+            }
+            if (ageMs >= touchdownMs + ThemePackDecor.BALL_AFTERGLOW_MS) {
+                ballDrop = null
+                popSparks.clear()
+                newYearConfetti.clear()
+            }
+        }
+
+        stepPopSparks(animMs, viewH, dtS)
+        stepNewYearConfetti(animMs, viewH, dtS)
+        stepClockWobble(dtS)
+    }
+
+    /** Applies the grand drop's clock impulse and the same pivot as Diwali/Christmas. */
+    private fun kickClockFromDrop(dropXDp: Float) {
+        if (!updateClockCentreDp()) return
+        clockAngularVelDegS += ThemePackDecor.clockKickDegS(
+            clockCentreDp[0], dropXDp, Random.nextFloat(),
+        )
+        clockKicked = true
+        clockView?.let { clock ->
+            clock.pivotX = clock.width * CLOCK_PIVOT_X_FRACTION
+            clock.pivotY = clock.height * CLOCK_PIVOT_Y_FRACTION
+        }
+    }
+
+    /** Gold touchdown sparks: random radial velocity, gravity/bounce from [ThemePackDecor.emberStep]. */
+    private fun spawnPopSparks(x: Float, y: Float, count: Int, animMs: Long) {
+        for (i in 0 until count) {
+            val angle = Random.nextFloat() * TWO_PI_F
+            val speed = 70f + Random.nextFloat() * 160f
+            popSparks.add(
+                PopSpark(
+                    x = x,
+                    y = y,
+                    vx = cos(angle) * speed,
+                    vy = sin(angle) * speed - 30f,
+                    birthMs = animMs,
+                    ttlMs = 800L + Random.nextLong(700L),
+                    radius = 1.1f + Random.nextFloat() * 1.1f,
+                    phase = Random.nextFloat() * TWO_PI_F,
+                ),
+            )
+        }
+        while (popSparks.size > ThemePackDecor.POP_SPARK_CAP) popSparks.removeAt(0)
+    }
+
+    private fun stepPopSparks(animMs: Long, viewH: Float, dtS: Float) {
+        var i = 0
+        while (i < popSparks.size) {
+            val spark = popSparks[i]
+            if (animMs - spark.birthMs >= spark.ttlMs) {
+                popSparks.removeAt(i)
+                continue
+            }
+            val state = ThemePackDecor.emberStep(spark.x, spark.y, spark.vx, spark.vy, dtS, viewH)
+            spark.x = state.x
+            spark.y = state.y
+            spark.vx = state.vx
+            spark.vy = state.vy
+            i++
+        }
+    }
+
+    private fun drawPopSparks(canvas: Canvas, animMs: Long) {
+        val timeS = animMs / 1000f
+        for (spark in popSparks) {
+            val lifeS = (animMs - spark.birthMs) / 1000f
+            fillPaint.color = accent
+            fillPaint.alpha = (
+                ThemePackDecor.emberAlpha(lifeS, spark.ttlMs / 1000f, timeS, spark.phase) * 255
+                ).toInt()
+            canvas.drawCircle(spark.x, spark.y, spark.radius, fillPaint)
+        }
+        fillPaint.alpha = 255
+    }
+
+    /** Two 26-piece cannons from the bottom corners, aimed up and inward. */
+    private fun spawnNewYearConfetti(animMs: Long, viewW: Float, viewH: Float) {
+        for (side in -1..1 step 2) {
+            for (i in 0 until ThemePackDecor.CANNON_PIECES) {
+                val angleRad = ThemePackDecor.cannonAngleDeg(Random.nextFloat()) * PI.toFloat() / 180f
+                val speed = 250f + Random.nextFloat() * 180f
+                newYearConfetti.add(
+                    Confetti(
+                        x = if (side < 0) 0f else viewW,
+                        y = viewH - 24f,
+                        vx = -side * cos(angleRad) * speed,
+                        vy = -sin(angleRad) * speed,
+                        birthMs = animMs,
+                        ttlMs = 1600L + Random.nextLong(400L),
+                        color = newYearConfettiColor(),
+                        halfW = 1.5f + Random.nextFloat(),
+                        halfH = 2f + Random.nextFloat() * 1.5f,
+                        rotationDeg = Random.nextFloat() * 360f,
+                        spinDegS = (Random.nextFloat() * 2f - 1f) * 515f,
+                    ),
+                )
+            }
+        }
+        while (newYearConfetti.size > ThemePackDecor.NEW_YEAR_CONFETTI_CAP) {
+            newYearConfetti.removeAt(0)
+        }
+    }
+
+    private fun newYearConfettiColor(): Int = when (Random.nextInt(3)) {
+        0 -> accent
+        1 -> accentSecondary
+        else -> ink
+    }
+
+    private fun stepNewYearConfetti(animMs: Long, viewH: Float, dtS: Float) {
+        val floorY = viewH - 24f
+        var i = 0
+        while (i < newYearConfetti.size) {
+            val piece = newYearConfetti[i]
+            if (animMs - piece.birthMs >= piece.ttlMs) {
+                newYearConfetti.removeAt(i)
+                continue
+            }
+            val state = ThemePackDecor.confettiStep(
+                piece.x, piece.y, piece.vx, piece.vy, dtS, floorY,
+            )
+            piece.x = state.x
+            piece.y = state.y
+            piece.vx = state.vx
+            piece.vy = state.vy
+            piece.rotationDeg += piece.spinDegS * dtS
+            i++
+        }
+    }
+
+    private fun drawNewYearConfetti(canvas: Canvas, animMs: Long) {
+        for (piece in newYearConfetti) {
+            val life = (animMs - piece.birthMs).toFloat() / piece.ttlMs
+            fillPaint.color = piece.color
+            fillPaint.alpha = ((1f - life).coerceIn(0f, 1f) * 255).toInt()
+            canvas.withTranslation(piece.x, piece.y) {
+                canvas.rotate(piece.rotationDeg)
+                canvas.drawRect(-piece.halfW, -piece.halfH, piece.halfW, piece.halfH, fillPaint)
+            }
+        }
+        fillPaint.alpha = 255
+    }
+
+    /** Shaft, descending ball and trail, then the touchdown halo and resting afterglow. */
+    private fun drawBallDrop(canvas: Canvas, viewH: Float, animMs: Long) {
+        val drop = ballDrop ?: return
+        val ageMs = animMs - drop.startMs
+        if (ageMs < 0L) return
+        val topY = viewH * ThemePackDecor.BALL_TOP_Y_FRACTION
+        val landY = viewH * ThemePackDecor.BALL_LAND_Y_FRACTION
+        val touchdownMs = ThemePackDecor.BALL_DROP_PULSE_MS + ThemePackDecor.BALL_DROP_MS
+
+        if (ageMs < ThemePackDecor.BALL_DROP_PULSE_MS) {
+            strokePaint.color = inkMuted
+            strokePaint.strokeWidth = 1f
+            strokePaint.alpha = (ThemePackDecor.shaftPulseAlpha(ageMs) * 255).toInt()
+            canvas.drawLine(drop.x, topY, drop.x, landY, strokePaint)
+            strokePaint.alpha = 255
+        }
+
+        if (ageMs >= ThemePackDecor.BALL_DROP_PULSE_MS && ageMs < touchdownMs) {
+            val p = (ageMs - ThemePackDecor.BALL_DROP_PULSE_MS).toFloat() /
+                ThemePackDecor.BALL_DROP_MS
+            val y = ThemePackDecor.ballYDp(topY, landY, ThemePackDecor.dropEase(p))
+            for (i in 3 downTo 1) {
+                fillPaint.color = accent
+                fillPaint.alpha = (0.42f * (1f - i / 4f) * 255).toInt()
+                canvas.drawCircle(drop.x, y - i * 17f, 3.4f - i * 0.7f, fillPaint)
+            }
+            drawBall(canvas, drop.x, y, 1f)
+        }
+
+        if (ageMs >= touchdownMs) {
+            val ringCount = if (drop.grand) 3 else 1
+            for (ring in 0 until ringCount) {
+                val ringAgeMs = ageMs - touchdownMs - ring * 550L
+                if (ringAgeMs < 0L || ringAgeMs > ThemePackDecor.POP_LIFE_MS) continue
+                val ringProgress = ringAgeMs.toFloat() / ThemePackDecor.POP_LIFE_MS
+                strokePaint.color = accent
+                strokePaint.strokeWidth = 3f - 2f * ringProgress
+                strokePaint.alpha = (ThemePackDecor.popAlphaAt(ringAgeMs) * 255).toInt()
+                canvas.drawCircle(
+                    drop.x,
+                    landY,
+                    ThemePackDecor.popRadiusAt(ringAgeMs),
+                    strokePaint,
+                )
+            }
+            strokePaint.alpha = 255
+
+            val restAlpha = when {
+                ageMs < 3400L -> 1f
+                ageMs < touchdownMs + ThemePackDecor.BALL_AFTERGLOW_MS ->
+                    1f - (ageMs - 3400L).toFloat() / 1100f
+                else -> 0f
+            }
+            if (restAlpha > 0f) drawBall(canvas, drop.x, landY, restAlpha)
+        }
+    }
+
+    /** Gold ball with the mock's small bright core. */
+    private fun drawBall(canvas: Canvas, x: Float, y: Float, alpha: Float) {
+        fillPaint.color = accent
+        fillPaint.alpha = (alpha * 255).toInt()
+        canvas.drawCircle(x, y, ThemePackDecor.BALL_RADIUS_DP, fillPaint)
+        fillPaint.color = NEW_YEAR_CORE
+        fillPaint.alpha = (minOf(1f, alpha + 0.1f) * 255).toInt()
+        canvas.drawCircle(x, y, 2f, fillPaint)
+        fillPaint.alpha = 255
+    }
+
     // ---- Geometry (mock viewBox units) ----
 
     /** Rebuilds the Diwali bottom light strip shader for the current view size and accent. */
@@ -2049,6 +2489,53 @@ class HomeDecorView @JvmOverloads constructor(
         giftBoxSmall.set(22f, 22f, 36f, 30f)
         giftLidSmall.set(20.5f, 19.5f, 37.5f, 23.5f)
         giftRibbonSmall.set(27.5f, 19.5f, 30.1f, 30f)
+
+        // New Year (newyear-dressing-mock.html): a unit four-point concave diamond and the
+        // champagne flute's local paths. Built only for the family that draws them.
+        if (family == ThemePackDecor.FAMILY_NEWYEAR) {
+            sparklePath.rewind()
+            sparklePath.moveTo(0f, -1f)
+            sparklePath.quadTo(0.22f, -0.22f, 1f, 0f)
+            sparklePath.quadTo(0.22f, 0.22f, 0f, 1f)
+            sparklePath.quadTo(-0.22f, 0.22f, -1f, 0f)
+            sparklePath.quadTo(-0.22f, -0.22f, 0f, -1f)
+            sparklePath.close()
+
+            fluteShadePath.rewind()
+            fluteShadePath.moveTo(3f, 2f)
+            fluteShadePath.lineTo(27f, 2f)
+            fluteShadePath.cubicTo(27f, 16f, 22f, 26f, 15f, 28f)
+            fluteShadePath.cubicTo(8f, 26f, 3f, 16f, 3f, 2f)
+            fluteShadePath.close()
+
+            fluteFillPath.rewind()
+            fluteFillPath.moveTo(5f, 5f)
+            fluteFillPath.lineTo(25f, 5f)
+            fluteFillPath.cubicTo(25f, 15f, 21f, 23f, 15f, 25f)
+            fluteFillPath.cubicTo(9f, 23f, 5f, 15f, 5f, 5f)
+            fluteFillPath.close()
+
+            fluteOutlinePath.rewind()
+            fluteOutlinePath.moveTo(2f, 0f)
+            fluteOutlinePath.lineTo(28f, 0f)
+            fluteOutlinePath.cubicTo(28f, 16f, 22f, 28f, 15f, 30f)
+            fluteOutlinePath.cubicTo(8f, 28f, 2f, 16f, 2f, 0f)
+            fluteOutlinePath.close()
+
+            fluteStemPath.rewind()
+            fluteStemPath.moveTo(15f, 30f)
+            fluteStemPath.lineTo(15f, 52f)
+            fluteStemPath.moveTo(7f, 58f)
+            fluteStemPath.quadTo(15f, 53f, 23f, 58f)
+
+            fluteGlintPath.rewind()
+            fluteGlintPath.moveTo(26f, -2.2f)
+            fluteGlintPath.quadTo(26.4f, -0.4f, 28.2f, 0f)
+            fluteGlintPath.quadTo(26.4f, 0.4f, 26f, 2.2f)
+            fluteGlintPath.quadTo(25.6f, 0.4f, 23.8f, 0f)
+            fluteGlintPath.quadTo(25.6f, -0.4f, 26f, -2.2f)
+            fluteGlintPath.close()
+        }
     }
 
     companion object {
@@ -2148,5 +2635,41 @@ class HomeDecorView @JvmOverloads constructor(
 
         private const val SNOWFLAKE_COUNT = 14
         private const val SNOW_FALL_BASE_S = 7f
+
+        // New Year dressing (newyear-dressing-mock.html): mock-space sparkle centres and
+        // radii, the flute anchor (30x58dp at mock x=322, 20dp off the bottom) and bubbles.
+        private const val NEW_YEAR_CORE = 0xFFFFF6D8.toInt()
+        private const val SPARKLE_MOCK_W = 390f
+        private const val SPARKLE_MOCK_H = 844f
+        private val SPARKLE_XS = floatArrayOf(
+            19.5f, 58.5f, 97.5f, 136.5f, 175.5f, 214.5f, 253.5f, 292.5f, 331.5f, 370.5f,
+        )
+        private val SPARKLE_YS = floatArrayOf(
+            84.4f, 219.44f, 135.04f, 354.48f, 185.68f,
+            422f, 109.72f, 286.96f, 405.12f, 168.8f,
+        )
+        private val SPARKLE_RADII = floatArrayOf(
+            4.6f, 3.4f, 5.2f, 3.8f, 4.2f, 3.2f, 5.0f, 3.6f, 4.8f, 4.0f,
+        )
+
+        private const val FLUTE_W_DP = 30f
+        private const val FLUTE_H_DP = 58f
+        private const val FLUTE_RIGHT_DP = 38f
+        private const val FLUTE_BOTTOM_DP = 20f
+        private const val BUBBLE_RISE_FRACTION = 700f / 844f
+        private val BUBBLE_SWAY_PHASE_STEP = 1.7f / TWO_PI_F
+        private val STATIC_BUBBLE_P = floatArrayOf(
+            0.10f, 0.22f, 0.34f, 0.46f, 0.58f, 0.68f, 0.78f, 0.88f,
+        )
+        private val BUBBLE_SPECS = arrayOf(
+            BubbleSpec(1.4f, 5.2f, 0.00f, 2.2f, 12f, 0.70f, secondary = false),
+            BubbleSpec(2.2f, 6.4f, 0.13f, 3.0f, 16f, 0.55f, secondary = true),
+            BubbleSpec(1.8f, 7.1f, 0.27f, 2.4f, 14f, 0.80f, secondary = false),
+            BubbleSpec(2.6f, 5.8f, 0.41f, 2.8f, 18f, 0.62f, secondary = true),
+            BubbleSpec(1.2f, 7.8f, 0.55f, 2.0f, 11f, 0.75f, secondary = false),
+            BubbleSpec(2.0f, 6.0f, 0.68f, 3.0f, 15f, 0.58f, secondary = true),
+            BubbleSpec(1.6f, 5.4f, 0.81f, 2.6f, 13f, 0.72f, secondary = false),
+            BubbleSpec(2.4f, 7.4f, 0.93f, 2.2f, 17f, 0.66f, secondary = true),
+        )
     }
 }

@@ -1,6 +1,6 @@
 # Theme pack contrast report
 
-One row per variant (28 rows: 14 base + 14 bold). Bold versions share colours with their base
+One row per variant (32 rows: 16 base + 16 bold). Bold versions share colours with their base
 variant, so their ratios are identical; they are listed separately because the picker treats them
 as separate packs.
 
@@ -53,6 +53,10 @@ ratio = (L_lighter + 0.05) / (L_darker + 0.05)
 | Christmas Bold | 14.78 pass | 12.14 pass | 7.34 pass | 5.74 pass | 11.00 pass |
 | Christmas (light) | 11.25 pass | 11.72 pass | 5.64 pass | 5.34 pass | 5.11 pass |
 | Christmas Bold (light) | 11.25 pass | 11.72 pass | 5.64 pass | 5.34 pass | 5.11 pass |
+| New Year | 15.23 pass | 13.19 pass | 7.37 pass | 10.57 pass | 5.77 pass |
+| New Year Bold | 15.23 pass | 13.19 pass | 7.37 pass | 10.57 pass | 5.77 pass |
+| New Year (light) | 13.60 pass | 14.98 pass | 7.01 pass | 3.55 pass | 4.66 pass |
+| New Year Bold (light) | 13.60 pass | 14.98 pass | 7.01 pass | 3.55 pass | 4.66 pass |
 
 ## Accent used as a pill fill
 
@@ -80,6 +84,8 @@ Text colour on every accent fill in the palettes:
 | Diwali (light) | `#F29A1F` | `#0B0B0C` | 8.82 |
 | Christmas (dark) | `#FF6459` | `#0B0B0C` | 6.76 |
 | Christmas (light) | `#C62A2F` | `#FFFFFF` | 5.57 |
+| New Year (dark) | `#E9C46A` | `#0B0B0C` | 11.78 |
+| New Year (light) | `#A8781D` | `#0B0B0C` | 5.03 |
 
 ## Failures and proposals
 

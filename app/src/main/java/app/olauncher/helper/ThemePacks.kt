@@ -66,6 +66,10 @@ object ThemePacks {
         "midnight-bold-light" -> R.style.Pack_MidnightBoldLight
         "midnight-dark" -> R.style.Pack_MidnightDark
         "midnight-light" -> R.style.Pack_MidnightLight
+        "newyear-bold-dark" -> R.style.Pack_NewyearBoldDark
+        "newyear-bold-light" -> R.style.Pack_NewyearBoldLight
+        "newyear-dark" -> R.style.Pack_NewyearDark
+        "newyear-light" -> R.style.Pack_NewyearLight
         "rose-bold-dark" -> R.style.Pack_RoseBoldDark
         "rose-bold-light" -> R.style.Pack_RoseBoldLight
         "rose-dark" -> R.style.Pack_RoseDark

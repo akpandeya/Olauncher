@@ -117,7 +117,7 @@
 
 <header class="intro">
   <h1>Theme packs — picker mock</h1>
-  <p>Issue #530, artifact 5. The whole flow: the Appearance row, the pack picker (28 packs,
+  <p>Issue #530, artifact 5. The whole flow: the Appearance row, the pack picker (32 packs,
   light and dark, including the Bold versions), the <b>Custom</b> label after one manual change,
   and export / import with validation. Every screen is clickable — start with
   <b>Settings → Appearance</b>.</p>
@@ -194,7 +194,7 @@
         <div class="seg" id="picker-mode">
           <button type="button" data-mode="dark" aria-pressed="true">Dark</button>
           <button type="button" data-mode="light" aria-pressed="false">Light</button>
-          <button type="button" data-mode="all" aria-pressed="false">All 28</button>
+          <button type="button" data-mode="all" aria-pressed="false">All 32</button>
         </div>
         <span class="tag" id="picker-count"></span>
       </div>
@@ -249,10 +249,10 @@
 </p>
 <p class="note">
   <strong>Thematic dressing (design exploration):</strong> seasonal packs get decoration that is
-  <em>not</em> in the pack JSON — the Appearance preview and the picker rows (pumpkin, diya, tree
-  glyphs) dress Halloween, Diwali and Christmas; the Diwali lotus is a nod to Lakshmi, with deity
-  figures deliberately not drawn. It would be an app-side presentation choice keyed to the pack
-  family, never imported data.
+  <em>not</em> in the pack JSON — the Appearance preview and the picker rows (pumpkin, diya, tree,
+  sparkle glyphs) dress Halloween, Diwali, Christmas and New Year; the Diwali lotus is a nod to
+  Lakshmi, with deity figures deliberately not drawn. It would be an app-side presentation choice
+  keyed to the pack family, never imported data.
 </p>
 
 <script>
@@ -625,6 +625,58 @@ const PACKS = [
     "accent": "#C62A2F",
     "accentSecondary": "#8A6500",
     "snow": "#6FB594"
+  },
+  {
+    "id": "newyear-dark",
+    "pack": "New Year",
+    "bold": true,
+    "mode": "dark",
+    "font": "Nunito",
+    "background": "#0E1733",
+    "surface": "#16234A",
+    "ink": "#F1EEE6",
+    "inkMuted": "#A9B4D0",
+    "accent": "#E9C46A",
+    "accentSecondary": "#E86A8A"
+  },
+  {
+    "id": "newyear-light",
+    "pack": "New Year",
+    "bold": true,
+    "mode": "light",
+    "font": "Nunito",
+    "background": "#F1F4FB",
+    "surface": "#FFFFFF",
+    "ink": "#1B2547",
+    "inkMuted": "#4C587C",
+    "accent": "#A8781D",
+    "accentSecondary": "#B8446F"
+  },
+  {
+    "id": "newyear-bold-dark",
+    "pack": "New Year Bold",
+    "bold": true,
+    "mode": "dark",
+    "font": "Nunito",
+    "background": "#0E1733",
+    "surface": "#16234A",
+    "ink": "#F1EEE6",
+    "inkMuted": "#A9B4D0",
+    "accent": "#E9C46A",
+    "accentSecondary": "#E86A8A"
+  },
+  {
+    "id": "newyear-bold-light",
+    "pack": "New Year Bold",
+    "bold": true,
+    "mode": "light",
+    "font": "Nunito",
+    "background": "#F1F4FB",
+    "surface": "#FFFFFF",
+    "ink": "#1B2547",
+    "inkMuted": "#4C587C",
+    "accent": "#A8781D",
+    "accentSecondary": "#B8446F"
   }
 ];
 
@@ -698,10 +750,12 @@ let pickerMode = 'dark';
 
 // ---- thematic dressing (seasonal packs only; pure decoration, not pack data) ----
 function packFamily(p) {
-  const s = (p.pack || p.name || '').toLowerCase();
+  // Pack names are two words ("New Year"); normalise so the family keys match ids too.
+  const s = ((p.pack || p.name || '') + ' ' + (p.id || '')).toLowerCase().replace(/[\s-]+/g, '');
   if (s.includes('halloween')) return 'halloween';
   if (s.includes('diwali')) return 'diwali';
   if (s.includes('christmas')) return 'christmas';
+  if (s.includes('newyear')) return 'newyear';
   return null;
 }
 
@@ -726,6 +780,10 @@ const GLYPHS = {
     <path d="M10 6 L16.2 14.5 H3.8 Z" fill="#2F7D46"/>
     <rect x="8.6" y="14.5" width="2.8" height="4" rx=".8" fill="#7A4A21"/>
     <path d="M10 0 L11 2.1 L13.3 2.4 L11.6 4 L12 6.2 L10 5.1 L8 6.2 L8.4 4 L6.7 2.4 L9 2.1 Z" fill="#F0CF6A"/>
+  </svg>`,
+  newyear: `<svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
+    <path d="M8 2 Q9 8 16 10 Q9 11 8 18 Q7 11 0 10 Q7 8 8 2 Z" fill="#E9C46A"/>
+    <path d="M16 1 Q16.6 3.4 19 4 Q16.6 4.6 16 7 Q15.4 4.6 13 4 Q15.4 3.4 16 1 Z" fill="#E86A8A"/>
   </svg>`
 };
 
@@ -854,6 +912,24 @@ function decorHTML(p, mini) {
       <rect x="27.5" y="19.5" width="2.6" height="10.5" fill="${p.accent}"/>
     </svg>`;
     return lights + hat + tree + gifts;
+  }
+
+  if (fam === 'newyear') {
+    const sparkle = (x, y, s, c, delay) => `<svg class="tw" style="top:${y}px;left:${x}px;width:${s}px;height:${s}px;animation-delay:-${delay}s" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 0 Q11 8 20 10 Q11 11 10 20 Q9 11 0 10 Q9 9 10 0 Z" fill="${c}"/></svg>`;
+    const sparks = mini
+      ? sparkle(12, 16, 10, p.accent, 0) + sparkle(60, 46, 8, p.accentSecondary, .8) + sparkle(108, 20, 9, p.accent, 1.6) + sparkle(146, 58, 7, p.accentSecondary, 2.4)
+      : sparkle(20, 44, 14, p.accent, 0) + sparkle(78, 118, 10, p.accentSecondary, .9) + sparkle(136, 62, 12, p.accent, 1.8) + sparkle(200, 152, 9, p.accentSecondary, 2.7) + sparkle(258, 76, 13, p.accent, .4) + sparkle(306, 176, 10, p.accentSecondary, 1.3);
+    const flute = `<svg style="right:${mini ? 6 : 14}px;bottom:${mini ? 4 : 20}px;width:${mini ? 16 : 30}px;height:${mini ? 31 : 58}px" viewBox="0 0 30 58" aria-hidden="true">
+      <path d="M3 2 L27 2 C27 16 22 26 15 28 C8 26 3 16 3 2 Z" fill="${p.accent}" opacity=".85"/>
+      <path d="M2 0 L28 0 C28 16 22 28 15 30 C8 28 2 16 2 0 Z" fill="none" stroke="${p.inkMuted}" stroke-width="1.2" opacity=".8"/>
+      <path d="M15 30 L15 52 M7 58 Q15 53 23 58" fill="none" stroke="${p.inkMuted}" stroke-width="1.2" opacity=".8"/>
+      <path d="M26 -2.2 Q26.4 -.4 28.2 0 Q26.4 .4 26 2.2 Q25.6 .4 23.8 0 Q25.6 -.4 26 -2.2 Z" fill="${p.ink}" opacity=".9"/>
+    </svg>`;
+    const bubble = (cx, cy, r, c, delay) => `<circle class="tw" cx="${cx}" cy="${cy}" r="${r}" fill="${c}" style="animation-delay:-${delay}s"/>`;
+    const bubbles = `<svg style="right:${mini ? 10 : 26}px;bottom:${mini ? 30 : 78}px;width:${mini ? 30 : 60}px;height:${mini ? 70 : 150}px" viewBox="0 0 60 150" aria-hidden="true">
+      ${bubble(30, 140, 2.4, p.accent, 0)}${bubble(36, 112, 1.6, p.accentSecondary, .7)}${bubble(26, 86, 2.0, p.accent, 1.4)}${bubble(34, 58, 1.3, p.accentSecondary, 2.1)}${bubble(28, 32, 1.8, p.accent, 2.8)}${bubble(32, 10, 1.2, p.accentSecondary, 3.5)}
+    </svg>`;
+    return sparks + bubbles + flute;
   }
   return '';
 }

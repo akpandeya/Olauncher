@@ -98,8 +98,9 @@ internal fun HomeFragment.runGesture(slot: GestureSlot, default: () -> Unit) {
         GestureAction.NOTHING -> {
             // The seasonal celebration fills only the empty double-tap: any chosen action
             // takes precedence, and fireSalvo itself no-ops unless a celebrating dressing
-            // (Diwali rockets, Christmas sleigh) is animating. Double-tap on an app label
-            // never reaches here: the label views run their own touch listener.
+            // (Diwali rockets, Christmas sleigh, New Year Midnight Drop) is animating.
+            // Double-tap on an app label never reaches here: the label views run their own
+            // touch listener.
             if (slot == GestureSlot.DOUBLE_TAP &&
                 ThemePackDecor.hasCelebration(ThemePackDecor.familyFor(prefs.themePackId))
             ) {
