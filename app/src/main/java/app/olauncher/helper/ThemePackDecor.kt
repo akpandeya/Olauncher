@@ -19,6 +19,7 @@ object ThemePackDecor {
     const val FAMILY_HALLOWEEN = "halloween"
     const val FAMILY_DIWALI = "diwali"
     const val FAMILY_CHRISTMAS = "christmas"
+    const val FAMILY_NEWYEAR = "newyear"
 
     /**
      * The decorated family of a pack id, or null for a plain pack. The family is the id prefix
@@ -28,17 +29,18 @@ object ThemePackDecor {
     fun familyFor(packId: String?): String? {
         if (packId.isNullOrEmpty()) return null
         return when (val prefix = packId.substringBefore('-').lowercase()) {
-            FAMILY_HALLOWEEN, FAMILY_DIWALI, FAMILY_CHRISTMAS -> prefix
+            FAMILY_HALLOWEEN, FAMILY_DIWALI, FAMILY_CHRISTMAS, FAMILY_NEWYEAR -> prefix
             else -> null
         }
     }
 
     /**
      * Whether [family] has a double-tap celebration to fire: Diwali's rocket salvo,
-     * Christmas's sleigh flyover. Plain packs and unknown families have none.
+     * Christmas's sleigh flyover, New Year's Midnight Drop. Plain packs and unknown
+     * families have none.
      */
     fun hasCelebration(family: String?): Boolean =
-        family == FAMILY_DIWALI || family == FAMILY_CHRISTMAS
+        family == FAMILY_DIWALI || family == FAMILY_CHRISTMAS || family == FAMILY_NEWYEAR
 
     /**
      * Pack background scrim opacity: stored as a percent, 0 (wallpaper only) to
@@ -483,4 +485,151 @@ object ThemePackDecor {
         }
         return ConfettiState(nx, ny, vx, nvy)
     }
+
+    // ---- New Year dressing (newyear-dressing-mock.html) ----
+
+    /** Number of diamond sparkles in the New Year static dressing. */
+    const val SPARKLE_COUNT = 10
+
+    /** Per-sparkle twinkle periods in seconds, in mock order. */
+    private val SPARKLE_PERIODS_S = floatArrayOf(
+        2.2f, 2.5f, 2.8f, 3.1f, 3.4f, 2.3f, 2.6f, 2.9f, 3.2f, 2.4f,
+    )
+
+    /** Twinkle period of sparkle [index] in seconds (mock: 2.2..3.4s). */
+    fun sparklePeriodS(index: Int): Float = SPARKLE_PERIODS_S.getOrElse(index) { 0f }
+
+    /** Twinkle delay of sparkle [index] in seconds (mock: -i * 0.9s). */
+    fun sparkleDelayS(index: Int): Float = -index * 0.9f
+
+    /** Sparkle draw scale for a twinkle [alpha] (mock: 0.8 at the dimmest, 1.3 at full). */
+    fun sparkleScale(alpha: Float): Float = 0.8f + 0.5f * alpha.coerceIn(0f, 1f)
+
+    /**
+     * Bubble rise progress: 0 at the flute mouth, approaching 1 at the top of the rise and
+     * wrapping back to the mouth. [delayS] staggers the bubbles around their cycle.
+     */
+    fun bubbleProgress(elapsedS: Float, periodS: Float, delayS: Float = 0f): Float =
+        phase(elapsedS, periodS, delayS)
+
+    /**
+     * Horizontal bubble sway in dp. [p] is the sine phase in cycles; the view passes
+     * `2p + i * 1.7 / (2π)` to match the mock's `sin(p * 4π + i * 1.7)`: two sway cycles
+     * across the rise plus a per-bubble offset.
+     */
+    fun bubbleSwayDp(p: Float, amplitudeDp: Float): Float =
+        amplitudeDp * sin(2.0 * PI * p).toFloat()
+
+    /**
+     * Bubble opacity over rise progress [p]: fades in over the first 15%, holds through the
+     * middle, and fades out over the last 20%. Static bubbles bypass this and draw solid.
+     */
+    fun bubbleAlpha(p: Float): Float {
+        val fadeIn = (p / 0.15f).coerceIn(0f, 1f)
+        val fadeOut = ((1f - p) / 0.20f).coerceIn(0f, 1f)
+        return fadeIn * fadeOut
+    }
+
+    /** A quiet automatic small drop this often in animation-time ms (mock: every 30s). */
+    const val BALL_DROP_AUTO_PERIOD_MS = 30000L
+
+    /** Phase A: the shaft pulses for this long before the ball is released. */
+    const val BALL_DROP_PULSE_MS = 900L
+
+    /** Phase B: the ball's accelerating descent from top to landing point. */
+    const val BALL_DROP_MS = 1600L
+
+    /** Phase D: the resting ball and halo afterglow after touchdown. */
+    const val BALL_AFTERGLOW_MS = 2000L
+
+    /** Ball radius in dp (mock: 11). */
+    const val BALL_RADIUS_DP = 11f
+
+    /** Shaft x is randomised within these fractions of the view width (mock: 45..75%). */
+    const val BALL_MIN_X_FRACTION = 0.45f
+    const val BALL_MAX_X_FRACTION = 0.75f
+
+    /** Shaft top and landing point as fractions of view height (mock: 6% and 60%). */
+    const val BALL_TOP_Y_FRACTION = 0.06f
+    const val BALL_LAND_Y_FRACTION = 0.60f
+
+    /** Shaft pulse alpha range while the ball is held (mock: 0.12..0.38). */
+    const val SHAFT_ALPHA_MIN = 0.12f
+    const val SHAFT_ALPHA_MAX = 0.38f
+
+    /** Halo ring life and expansion speed (mock: 14dp spawn radius, 420dp/s, 0.9s). */
+    const val POP_LIFE_MS = 900L
+    const val POP_SPEED_DP_S = 420f
+    const val POP_SPAWN_RADIUS_DP = 14f
+    const val POP_ALPHA = 0.6f
+
+    /** Grand-drop spark count: 12..16 inclusive (mock: 12 + floor(random * 5)). */
+    const val SPARK_COUNT_MIN = 12
+    const val SPARK_COUNT_RANGE = 5
+
+    /** Twin confetti cannon geometry (mock: 35..55 degrees above horizontal, 26 pieces each). */
+    const val CANNON_MIN_DEG = 35f
+    const val CANNON_RANGE_DEG = 20f
+    const val CANNON_COUNT = 2
+    const val CANNON_PIECES = 26
+
+    /** Small automatic drops carry only this many sparks and no confetti or clock kick. */
+    const val AUTO_DROP_SPARKS = 4
+
+    /** Hard cap for live New Year sparks; oldest are dropped first if a burst exceeds it. */
+    const val POP_SPARK_CAP = 64
+
+    /** Hard cap for live New Year confetti (two 26-piece cannons, plus headroom). */
+    const val NEW_YEAR_CONFETTI_CAP = 104
+
+    /**
+     * Ball descent easing for [p] in 0..1: a clamped quadratic ease-in (mock: p * p).
+     */
+    fun dropEase(p: Float): Float {
+        val clamped = p.coerceIn(0f, 1f)
+        return clamped * clamped
+    }
+
+    /** Ball centre y in dp between [topY] and [landY] for an eased [ease] value. */
+    fun ballYDp(topY: Float, landY: Float, ease: Float): Float =
+        topY + (landY - topY) * ease
+
+    /**
+     * Shaft alpha [ageMs] after a drop starts. Phase A (0 until [BALL_DROP_PULSE_MS]) makes
+     * three cosine pulses between [SHAFT_ALPHA_MIN] and [SHAFT_ALPHA_MAX], starting and
+     * ending at min (mock: `mid - amplitude * cos(6πp)`). Phase B holds max; after touchdown
+     * the shaft is gone.
+     */
+    fun shaftPulseAlpha(ageMs: Long): Float = when {
+        ageMs < 0L -> 0f
+        ageMs < BALL_DROP_PULSE_MS -> {
+            val p = ageMs.toFloat() / BALL_DROP_PULSE_MS
+            val mid = (SHAFT_ALPHA_MIN + SHAFT_ALPHA_MAX) / 2f
+            val amplitude = (SHAFT_ALPHA_MAX - SHAFT_ALPHA_MIN) / 2f
+            mid - amplitude * cos(6.0 * PI * p).toFloat()
+        }
+        ageMs < BALL_DROP_PULSE_MS + BALL_DROP_MS -> SHAFT_ALPHA_MAX
+        else -> 0f
+    }
+
+    /** Halo radius in dp [ageMs] after touchdown: spawn radius plus linear expansion. */
+    fun popRadiusAt(ageMs: Long): Float {
+        val age = ageMs.coerceIn(0L, POP_LIFE_MS)
+        return POP_SPAWN_RADIUS_DP + age / 1000f * POP_SPEED_DP_S
+    }
+
+    /** Halo alpha [ageMs] after touchdown: [POP_ALPHA] fading linearly to 0 at end of life. */
+    fun popAlphaAt(ageMs: Long): Float =
+        (POP_ALPHA * (1f - ageMs.toFloat() / POP_LIFE_MS)).coerceAtLeast(0f)
+
+    /** Grand-drop spark count from a 0..1 roll, clamped: 12 at 0, 16 at 1. */
+    fun popSparkCountFor(roll: Float): Int {
+        val r = roll.coerceIn(0f, 1f)
+        return (SPARK_COUNT_MIN + (r * SPARK_COUNT_RANGE).toInt())
+            .coerceIn(SPARK_COUNT_MIN, SPARK_COUNT_MIN + SPARK_COUNT_RANGE - 1)
+    }
+
+    /** Confetti cannon elevation in degrees from a 0..1 roll, clamped: 35 at 0, 55 at 1. */
+    fun cannonAngleDeg(roll: Float): Float =
+        CANNON_MIN_DEG + CANNON_RANGE_DEG * roll.coerceIn(0f, 1f)
 }

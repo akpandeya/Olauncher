@@ -35,9 +35,9 @@ class ThemePackAssetsTest {
     private fun opaque(hex: String): String = "#FF" + hex.removePrefix("#").uppercase()
 
     @Test
-    fun `all 28 bundled packs parse with the strict codec`() {
+    fun `all 32 bundled packs parse with the strict codec`() {
         val files = assetFiles()
-        assertEquals(28, files.size)
+        assertEquals(32, files.size)
         val packs = files.map { ThemePackCodec.decode(it.readText(), it.name) }
         assertEquals(files.size, packs.size)
         // Ids are unique and match the file names.

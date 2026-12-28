@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>New Year dressing · Thumbline</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: #07090b; color: #e9e6dc;
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+    display: flex; justify-content: center; padding: 40px 24px 64px;
+  }
+  .wrap { display: flex; gap: 52px; align-items: flex-start; max-width: 1180px; }
+  .stage { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+
+  /* ---- phone ---- */
+  .phone {
+    --bg: #0E1733; --surface: #16234A; --ink: #F1EEE6; --muted: #A9B4D0;
+    --accent: #E9C46A; --accent2: #E86A8A;
+    position: relative; width: 390px; height: 844px; border-radius: 46px; overflow: hidden;
+    background: var(--bg); flex: none; user-select: none;
+    box-shadow: 0 30px 80px rgba(0,0,0,.65), inset 0 0 0 1px rgba(255,255,255,.09);
+  }
+  .phone.light {
+    --bg: #F1F4FB; --surface: #FFFFFF; --ink: #1B2547; --muted: #4C587C;
+    --accent: #A8781D; --accent2: #B8446F;
+  }
+
+  .home-text {
+    position: absolute; inset: 0; z-index: 5; pointer-events: none;
+    display: flex; flex-direction: column; padding: 64px 28px 64px;
+    color: var(--ink); font-family: ui-rounded, "Arial Rounded MT Bold", Quicksand, ui-sans-serif, sans-serif;
+    font-weight: 700;
+  }
+  .clock { font-size: 64px; line-height: 1; letter-spacing: -2px; font-weight: 200; transform-origin: 70px 40px; }
+  .meta { margin-top: 8px; font-size: 13px; color: var(--muted); font-weight: 400; }
+  .next { margin-top: 4px; font-size: 13px; color: var(--muted); font-weight: 400; }
+  .apps { margin: auto 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 15px; font-size: 19px; }
+  .apps li { opacity: .94; }
+
+  .layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .static { z-index: 1; }
+  #fx { z-index: 2; }
+
+  /* ---- SVG dressing ---- */
+  .spark {
+    transform-box: fill-box; transform-origin: center;
+    animation: sparkleTwinkle 2.8s ease-in-out infinite;
+  }
+  @keyframes sparkleTwinkle {
+    0%, 100% { opacity: .2; transform: scale(.8); }
+    50% { opacity: 1; transform: scale(1.3); }
+  }
+  .phone.static-mode .spark { animation: none; opacity: 1; transform: none; }
+
+  .phone.kick .clock { animation: clockKick .9s ease-out; }
+  @keyframes clockKick {
+    0% { transform: rotate(0) translate(0, 0); }
+    12% { transform: rotate(1.8deg) translate(2px, -1px); }
+    25% { transform: rotate(-1.4deg) translate(-2px, 1px); }
+    38% { transform: rotate(1.1deg) translate(1.5px, -1px); }
+    52% { transform: rotate(-.8deg) translate(-1px, 1px); }
+    66% { transform: rotate(.5deg) translate(1px, 0); }
+    80% { transform: rotate(-.25deg) translate(-.5px, 0); }
+    100% { transform: rotate(0) translate(0, 0); }
+  }
+
+  /* ---- controls ---- */
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  button {
+    appearance: none; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.06);
+    color: inherit; padding: 9px 14px; border-radius: 999px; font: inherit; font-size: 13px; cursor: pointer;
+  }
+  button:hover { background: rgba(255,255,255,.12); }
+  button[aria-pressed="true"] { background: #e9e6dc; color: #0b0b0c; border-color: #e9e6dc; }
+
+  /* ---- notes ---- */
+  .notes { max-width: 430px; line-height: 1.55; font-size: 14px; }
+  .notes h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: -.2px; }
+  .notes .sub { color: #9ba39c; margin: 0 0 22px; }
+  .notes h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .09em; color: #9ba39c; margin: 24px 0 8px; }
+  .notes ul { margin: 0; padding-left: 18px; }
+  .notes li { margin: 5px 0; }
+  .notes code { font-size: 12.5px; background: rgba(255,255,255,.07); padding: 1px 5px; border-radius: 4px; }
+  .notes .rule { border-top: 1px solid rgba(255,255,255,.1); margin-top: 24px; padding-top: 14px; color: #9ba39c; }
+  .notes table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  .notes th, .notes td { text-align: left; padding: 5px 6px; border-bottom: 1px solid rgba(255,255,255,.08); vertical-align: top; }
+  .notes th { color: #9ba39c; font-weight: 600; }
+  .notes td code { font-size: 10.5px; white-space: nowrap; }
+  .notes .fine { font-size: 12px; color: #9ba39c; }
+
+  @media (max-width: 980px) {
+    body { padding-top: 24px; }
+    .wrap { flex-direction: column; align-items: center; }
+    .notes { max-width: 390px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="stage">
+    <div class="phone" id="phone">
+      <!-- static dressing: 10 diamond sparkles + champagne flute -->
+      <svg class="layer static" viewBox="0 0 390 844" aria-hidden="true">
+        <g id="sparkles">
+        <path class="spark" d="M19.5 79.8 Q20.51 83.39 24.1 84.4 Q20.51 85.41 19.5 89 Q18.49 85.41 14.9 84.4 Q18.49 83.39 19.5 79.8 Z" fill="var(--accent)" style="animation-duration:2.2s;animation-delay:-0s"/>
+        <path class="spark" d="M58.5 216.04 Q59.25 218.69 61.9 219.44 Q59.25 220.19 58.5 222.84 Q57.75 220.19 55.1 219.44 Q57.75 218.69 58.5 216.04 Z" fill="var(--accent2)" style="animation-duration:2.5s;animation-delay:-0.9s"/>
+        <path class="spark" d="M97.5 129.84 Q98.64 133.9 102.7 135.04 Q98.64 136.18 97.5 140.24 Q96.36 136.18 92.3 135.04 Q96.36 133.9 97.5 129.84 Z" fill="var(--accent)" style="animation-duration:2.8s;animation-delay:-1.8s"/>
+        <path class="spark" d="M136.5 350.68 Q137.34 353.64 140.3 354.48 Q137.34 355.32 136.5 358.28 Q135.66 355.32 132.7 354.48 Q135.66 353.64 136.5 350.68 Z" fill="var(--accent2)" style="animation-duration:3.1s;animation-delay:-2.7s"/>
+        <path class="spark" d="M175.5 181.48 Q176.42 184.76 179.7 185.68 Q176.42 186.6 175.5 189.88 Q174.58 186.6 171.3 185.68 Q174.58 184.76 175.5 181.48 Z" fill="var(--accent)" style="animation-duration:3.4s;animation-delay:-3.6s"/>
+        <path class="spark" d="M214.5 418.8 Q215.2 421.3 217.7 422 Q215.2 422.7 214.5 425.2 Q213.8 422.7 211.3 422 Q213.8 421.3 214.5 418.8 Z" fill="var(--accent2)" style="animation-duration:2.3s;animation-delay:-4.5s"/>
+        <path class="spark" d="M253.5 104.72 Q254.6 108.62 258.5 109.72 Q254.6 110.82 253.5 114.72 Q252.4 110.82 248.5 109.72 Q252.4 108.62 253.5 104.72 Z" fill="var(--accent)" style="animation-duration:2.6s;animation-delay:-5.4s"/>
+        <path class="spark" d="M292.5 283.36 Q293.29 286.17 296.1 286.96 Q293.29 287.75 292.5 290.56 Q291.71 287.75 288.9 286.96 Q291.71 286.17 292.5 283.36 Z" fill="var(--accent2)" style="animation-duration:2.9s;animation-delay:-6.3s"/>
+        <path class="spark" d="M331.5 400.32 Q332.56 404.06 336.3 405.12 Q332.56 406.18 331.5 409.92 Q330.44 406.18 326.7 405.12 Q330.44 404.06 331.5 400.32 Z" fill="var(--accent)" style="animation-duration:3.2s;animation-delay:-7.2s"/>
+        <path class="spark" d="M370.5 164.8 Q371.38 167.92 374.5 168.8 Q371.38 169.68 370.5 172.8 Q369.62 169.68 366.5 168.8 Q369.62 167.92 370.5 164.8 Z" fill="var(--accent2)" style="animation-duration:2.4s;animation-delay:-8.1s"/>
+        </g>
+
+        <!-- champagne flute, bottom-right: 20 px off the bottom edge -->
+        <g transform="translate(322 766)">
+          <path d="M3 2 L27 2 C27 16 22 26 15 28 C8 26 3 16 3 2 Z" fill="var(--accent)" opacity=".28"/>
+          <path d="M5 5 L25 5 C25 15 21 23 15 25 C9 23 5 15 5 5 Z" fill="var(--accent)" opacity=".85"/>
+          <path d="M2 0 L28 0 C28 16 22 28 15 30 C8 28 2 16 2 0 Z" fill="none" stroke="var(--muted)" stroke-width="1.2" opacity=".8"/>
+          <path d="M15 30 L15 52" fill="none" stroke="var(--muted)" stroke-width="1.2" opacity=".8"/>
+          <path d="M7 58 Q15 53 23 58" fill="none" stroke="var(--muted)" stroke-width="1.2" opacity=".8"/>
+          <path d="M26 -2.2 Q26.4 -.4 28.2 0 Q26.4 .4 26 2.2 Q25.6 .4 23.8 0 Q25.6 -.4 26 -2.2 Z" fill="var(--ink)" opacity=".9"/>
+        </g>
+      </svg>
+
+      <!-- bubbles, midnight drop, sparks and confetti -->
+      <canvas class="layer" id="fx" width="390" height="844"></canvas>
+
+      <!-- home text sits above the dressing, as in the app -->
+      <div class="home-text">
+        <div class="clock">23:59</div>
+        <div class="meta">Wed, 31 Dec · 9° Clear</div>
+        <div class="next">00:00 · Midnight</div>
+        <ul class="apps">
+          <li>Phone</li><li>Messages</li><li>Camera</li><li>Browser</li><li>Music</li><li>Notes</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button type="button" id="dropBtn">Drop</button>
+      <button type="button" id="staticBtn" aria-pressed="false">Static frame</button>
+      <button type="button" id="pauseBtn" aria-pressed="false">Pause</button>
+      <button type="button" id="themeBtn">Light pack</button>
+    </div>
+  </div>
+
+  <aside class="notes">
+    <h1>New Year — dressing mock</h1>
+    <p class="sub">Midnight navy + champagne gold, with a rose sparkle. No green, no Christmas red,
+    no Diwali saffron/plum — and no snow.</p>
+
+    <h2>Packs</h2>
+    <table>
+      <thead><tr><th>Pack</th><th>Mode</th><th>bg · surface · ink · muted · accent · accent2</th></tr></thead>
+      <tbody>
+        <tr><td>New Year</td><td>dark</td><td><code>#0E1733</code> <code>#16234A</code> <code>#F1EEE6</code> <code>#A9B4D0</code> <code>#E9C46A</code> <code>#E86A8A</code></td></tr>
+        <tr><td>New Year</td><td>light</td><td><code>#F1F4FB</code> <code>#FFFFFF</code> <code>#1B2547</code> <code>#4C587C</code> <code>#A8781D</code> <code>#B8446F</code></td></tr>
+        <tr><td>New Year Bold</td><td>dark</td><td><code>#0E1733</code> <code>#16234A</code> <code>#F1EEE6</code> <code>#A9B4D0</code> <code>#E9C46A</code> <code>#E86A8A</code></td></tr>
+        <tr><td>New Year Bold</td><td>light</td><td><code>#F1F4FB</code> <code>#FFFFFF</code> <code>#1B2547</code> <code>#4C587C</code> <code>#A8781D</code> <code>#B8446F</code></td></tr>
+      </tbody>
+    </table>
+    <p class="fine">Nunito, bold. All contrast pairs pass — dark: ink/bg 15.2, inkMuted/bg 8.5,
+    accent/bg 10.6, accentSecondary/bg 5.8; light: 13.6, 6.4, 3.6, 4.7.</p>
+
+    <h2>Dressing</h2>
+    <ul>
+      <li><strong>10 diamond sparkles</strong> — four-point stars, CSS twinkle 2.2–3.4s, alternating gold and rose.</li>
+      <li><strong>Champagne flute</strong> — static, bottom-right, gold fill with a rim glint.</li>
+      <li><strong>8 rising bubbles</strong> — Canvas, 5–8s rise with sine sway; rising bubbles instead of falling snow.</li>
+    </ul>
+
+    <h2>Midnight Drop</h2>
+    <ul>
+      <li><strong>0–0.9s</strong> — hairline shaft at random x (175–293 px), y 50–506, three alpha pulses.</li>
+      <li><strong>0.9–2.5s</strong> — 11 px gold ball with a 2 px bright core accelerates down the shaft (<code>p*p</code>), three fading trail dots.</li>
+      <li><strong>2.5s</strong> — expanding halo, 12–16 gold sparks under gravity, a 3-pulse clock kick, and twin 26-piece confetti cannons from the bottom corners.</li>
+      <li><strong>2.5–4.5s</strong> — ball rests, halo pulses twice more, everything fades and clears.</li>
+      <li><strong>Auto</strong> — a small drop every 30s: shaft, ball, halo, 4 sparks; no cannons, confetti or clock kick.</li>
+    </ul>
+
+    <h2>Implementation files</h2>
+    <ul>
+      <li>4 JSON packs in <code>docs/design/themes/packs/</code>, mirrored in <code>app/src/main/assets/packs/</code>.</li>
+      <li><code>scripts/generate_theme_pack_styles.py</code> → regenerate <code>app/src/main/res/values/theme_pack_overlays.xml</code>.</li>
+      <li><code>ThemePacks.kt</code> — <code>styleResForId</code> entries; <code>ThemePackDecor.kt</code> — <code>FAMILY_NEWYEAR</code> + pure maths.</li>
+      <li><code>HomeDecorView.kt</code> — <code>drawNewYear</code>, <code>updateNewYear</code>, <code>startBallDrop</code>.</li>
+      <li>Tests: <code>NewYearDecorTest</code>, <code>HomeDecorFamilyTest</code>, <code>ThemePackAssetsTest</code> (28→32).</li>
+      <li>Docs: <code>CONTRAST.md</code>, <code>PACK_FORMAT.md</code>.</li>
+    </ul>
+
+    <h2>Rules kept</h2>
+    <ul>
+      <li>No new strings, no new drawables, no dependencies.</li>
+      <li>Static frame draws full-opacity sparkles and fixed bubbles only.</li>
+      <li>Unknown or plain packs still draw nothing.</li>
+    </ul>
+
+    <p class="rule">Double-click the phone to launch a drop. This is a design mock only — the Canvas port is implemented in <code>HomeDecorView.kt</code>.</p>
+  </aside>
+</div>
+
+<script>
+(() => {
+  const phone = document.getElementById('phone');
+  const canvas = document.getElementById('fx');
+  const ctx = canvas.getContext('2d');
+  const W = 390, H = 844;
+  const DPR = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = W * DPR;
+  canvas.height = H * DPR;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.scale(DPR, DPR);
+
+  const clockEl = document.querySelector('.clock');
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const pick = (arr) => arr[(Math.random() * arr.length) | 0];
+  const clamp01 = (v) => Math.max(0, Math.min(1, v));
+  const cssVar = (name) => getComputedStyle(phone).getPropertyValue(name).trim();
+
+  let colors = {};
+  function refreshColors() {
+    colors = {
+      accent: cssVar('--accent'),
+      accent2: cssVar('--accent2'),
+      ink: cssVar('--ink'),
+      muted: cssVar('--muted'),
+    };
+  }
+  refreshColors();
+  const CORE = '#FFF6D8';
+
+  // Bubbles: radius, rise period (s), phase, sway (px), mouth x, opacity, colour.
+  const bubbleSpec = [
+    [1.4, 5.2, 0.00, 2.2, 334, .70, 'accent'],
+    [2.2, 6.4, 0.13, 3.0, 338, .55, 'accent2'],
+    [1.8, 7.1, 0.27, 2.4, 336, .80, 'accent'],
+    [2.6, 5.8, 0.41, 2.8, 340, .62, 'accent2'],
+    [1.2, 7.8, 0.55, 2.0, 333, .75, 'accent'],
+    [2.0, 6.0, 0.68, 3.0, 337, .58, 'accent2'],
+    [1.6, 5.4, 0.81, 2.6, 335, .72, 'accent'],
+    [2.4, 7.4, 0.93, 2.2, 339, .66, 'accent2'],
+  ];
+  const staticBubbleP = [.10, .22, .34, .46, .58, .68, .78, .88];
+  const RIM_Y = 766, RISE = 700;
+
+  let drop = null;
+  let sparks = [];
+  let confetti = [];
+  let paused = false, staticMode = false;
+  let last = performance.now();
+  let simNow = last;
+  let lastAuto = simNow;
+
+  function startDrop(grand) {
+    if (staticMode) return;
+    drop = { x: rand(175, 293), start: simNow, grand, landed: false };
+    lastAuto = simNow;
+  }
+
+  function kickClock() {
+    phone.classList.remove('kick');
+    void phone.offsetWidth;
+    phone.classList.add('kick');
+    setTimeout(() => phone.classList.remove('kick'), 950);
+  }
+
+  function spawnSparks(count) {
+    for (let i = 0; i < count; i++) {
+      const a = rand(0, Math.PI * 2), speed = rand(70, 230);
+      sparks.push({
+        x: drop.x, y: 506,
+        vx: Math.cos(a) * speed, vy: Math.sin(a) * speed - 30,
+        life: 0, ttl: rand(.8, 1.5), r: rand(1.1, 2.2),
+      });
+    }
+  }
+
+  function spawnConfetti() {
+    const palette = ['accent', 'accent2', 'ink'];
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 26; i++) {
+        const ang = rand(35, 55) * Math.PI / 180;
+        const speed = rand(250, 430);
+        confetti.push({
+          x: side < 0 ? 0 : W, y: H - 24,
+          vx: (side < 0 ? 1 : -1) * Math.cos(ang) * speed,
+          vy: -Math.sin(ang) * speed,
+          life: 0, ttl: rand(1.6, 2.0),
+          rot: rand(0, 6.28), spin: rand(-9, 9),
+          w: rand(3, 5), h: rand(4, 7), c: pick(palette),
+        });
+      }
+    }
+  }
+
+  function update(dt, now) {
+    if (drop) {
+      const t = (now - drop.start) / 1000;
+      if (t >= 2.5 && !drop.landed) {
+        drop.landed = true;
+        spawnSparks(drop.grand ? 12 + Math.floor(Math.random() * 5) : 4);
+        if (drop.grand) { spawnConfetti(); kickClock(); }
+      }
+      if (t >= 4.5) { drop = null; sparks = []; confetti = []; }
+    }
+
+    for (const s of sparks) {
+      s.life += dt;
+      s.vy += 300 * dt;
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      if (s.y > H - 3) { s.y = H - 3; s.vy *= -.38; s.vx *= .82; }
+    }
+    sparks = sparks.filter(s => s.life < s.ttl);
+
+    for (const c of confetti) {
+      c.life += dt;
+      c.vy += 320 * dt;
+      c.x += c.vx * dt;
+      c.y += c.vy * dt;
+      c.rot += c.spin * dt;
+      if (c.y > H - 24) { c.y = H - 24; c.vy *= -.35; c.vx *= .82; }
+    }
+    confetti = confetti.filter(c => c.life < c.ttl);
+
+    if (!drop && now - lastAuto >= 30000) startDrop(false);
+  }
+
+  function drawBubbles(now) {
+    for (let i = 0; i < bubbleSpec.length; i++) {
+      const [r, period, phase, sway, x0, opacity, color] = bubbleSpec[i];
+      const p = staticMode
+        ? staticBubbleP[i]
+        : ((now / 1000 / period + phase) % 1 + 1) % 1;
+      const fade = staticMode ? 1 : Math.min(1, p / .15) * Math.min(1, (1 - p) / .2);
+      const y = RIM_Y - p * RISE;
+      const x = x0 + Math.sin(p * Math.PI * 4 + i * 1.7) * sway;
+      ctx.globalAlpha = opacity * fade;
+      ctx.fillStyle = colors[color];
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
+    }
+  }
+
+  function drawBall(y, alpha) {
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = colors.accent;
+    ctx.beginPath(); ctx.arc(drop.x, y, 11, 0, 6.2832); ctx.fill();
+    ctx.globalAlpha = Math.min(1, alpha + .1);
+    ctx.fillStyle = CORE;
+    ctx.beginPath(); ctx.arc(drop.x, y, 2, 0, 6.2832); ctx.fill();
+  }
+
+  function draw(now) {
+    ctx.clearRect(0, 0, W, H);
+    drawBubbles(now);
+
+    if (drop) {
+      const t = (now - drop.start) / 1000;
+
+      // Phase A: pulsing hairline shaft.
+      if (t < .9) {
+        const p = clamp01(t / .9);
+        const a = .12 + .26 * (.5 - .5 * Math.cos(p * Math.PI * 6));
+        ctx.globalAlpha = a;
+        ctx.strokeStyle = colors.muted;
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(drop.x, 50); ctx.lineTo(drop.x, 506); ctx.stroke();
+      }
+
+      // Phase B: accelerating ball with three fading trail dots.
+      if (t >= .9 && t < 2.5) {
+        const p = clamp01((t - .9) / 1.6);
+        const y = 50 + (506 - 50) * p * p;
+        for (let i = 3; i >= 1; i--) {
+          ctx.globalAlpha = .42 * (1 - i / 4);
+          ctx.fillStyle = colors.accent;
+          ctx.beginPath(); ctx.arc(drop.x, y - i * 17, 3.4 - i * .7, 0, 6.2832); ctx.fill();
+        }
+        drawBall(y, 1);
+      }
+
+      // Phase C/D: halo (initial + two more pulses for a grand drop), resting ball.
+      if (t >= 2.5) {
+        const ringStarts = drop.grand ? [2.5, 3.05, 3.6] : [2.5];
+        for (const rs of ringStarts) {
+          const q = (t - rs) / .9;
+          if (q < 0 || q > 1) continue;
+          ctx.globalAlpha = .6 * (1 - q);
+          ctx.strokeStyle = colors.accent;
+          ctx.lineWidth = 3 - 2 * q;
+          ctx.beginPath(); ctx.arc(drop.x, 506, 14 + 420 * (t - rs), 0, 6.2832); ctx.stroke();
+        }
+        const restAlpha = t < 3.4 ? 1 : Math.max(0, 1 - (t - 3.4) / 1.1);
+        if (restAlpha > 0) drawBall(506, restAlpha);
+      }
+    }
+
+    for (const s of sparks) {
+      ctx.globalAlpha = Math.max(0, 1 - s.life / s.ttl);
+      ctx.fillStyle = colors.accent;
+      ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 6.2832); ctx.fill();
+    }
+    for (const c of confetti) {
+      ctx.globalAlpha = Math.max(0, 1 - c.life / c.ttl);
+      ctx.fillStyle = colors[c.c];
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.rotate(c.rot);
+      ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h);
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    if (!paused && !staticMode) {
+      simNow += dt * 1000;
+      update(dt, simNow);
+    }
+    draw(simNow);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  // ---- controls ----
+  document.getElementById('dropBtn').addEventListener('click', () => startDrop(true));
+  phone.addEventListener('dblclick', () => startDrop(true));
+
+  const staticBtn = document.getElementById('staticBtn');
+  staticBtn.addEventListener('click', () => {
+    staticMode = !staticMode;
+    staticBtn.setAttribute('aria-pressed', String(staticMode));
+    phone.classList.toggle('static-mode', staticMode);
+    if (staticMode) {
+      drop = null;
+      sparks = [];
+      confetti = [];
+      phone.classList.remove('kick');
+    } else {
+      lastAuto = simNow;
+    }
+    draw(simNow);
+  });
+
+  const pauseBtn = document.getElementById('pauseBtn');
+  pauseBtn.addEventListener('click', () => {
+    paused = !paused;
+    pauseBtn.setAttribute('aria-pressed', String(paused));
+    pauseBtn.textContent = paused ? 'Resume' : 'Pause';
+  });
+
+  const themeBtn = document.getElementById('themeBtn');
+  themeBtn.addEventListener('click', () => {
+    phone.classList.toggle('light');
+    refreshColors();
+    themeBtn.textContent = phone.classList.contains('light') ? 'Dark pack' : 'Light pack';
+  });
+
+  // Screenshot helpers: #drop starts a grand drop, #light opens the light pack.
+  if (location.hash.includes('light')) {
+    phone.classList.add('light');
+    refreshColors();
+    themeBtn.textContent = 'Dark pack';
+  }
+  if (location.hash.includes('drop')) startDrop(true);
+})();
+</script>
+</body>
+</html>

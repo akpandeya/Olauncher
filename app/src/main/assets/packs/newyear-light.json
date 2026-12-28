@@ -1,0 +1,12 @@
+{
+  "name": "New Year",
+  "mode": "light",
+  "background": "#F1F4FB",
+  "surface": "#FFFFFF",
+  "ink": "#1B2547",
+  "inkMuted": "#4C587C",
+  "accent": "#A8781D",
+  "accentSecondary": "#B8446F",
+  "font": "Nunito",
+  "bold": true
+}
